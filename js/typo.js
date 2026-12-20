@@ -12,6 +12,9 @@
   var nextBtn = document.getElementById('nextBtn');
   var nightBtn = document.getElementById('nightBtn');
   var resetBtn = document.getElementById('resetBtn');
+  var infoBtn = document.getElementById('infoBtn');
+  var infoCard = document.getElementById('infoCard');
+  var infoClose = document.getElementById('infoClose');
   var hintEl = document.getElementById('hint');
   var modeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
 
@@ -736,7 +739,7 @@
     var stalks = [];
     var spores = [];
     var fireflies = [];
-    var MAX_STALKS = isSmall ? 140 : 240;
+    var MAX_STALKS = isSmall ? 95 : 165;
     var lightX = -0.54, lightY = 0.62;
     var prevBrushX = -1, prevBrushY = -1;
 
@@ -829,38 +832,43 @@
       '  vec2 warp = vec2(vnoise(p * 6.0), vnoise(p * 6.0 + 9.2)) * 0.22;\n' +
       '  float hab = fbm3((p + warp) * 8.5);\n' +
       '  float dither = hash12(vUv * 719.0 + uSeed);\n' +
-      '  float wick = 0.87 + 0.06 * smoothstep(0.45, 0.78, hab) + (cRain + cBloom) * 0.045 - cFire * 0.14;\n' +
-      '  float targetR = max(rBlur * wick, host * (0.96 + cRain * 0.04 - cFire * 0.55));\n' +
-      '  R = mix(R, targetR, 0.58);\n' +
-      '  if(host < 0.05 && R > 0.0) R = max(0.0, R - 0.018 - cFire * 0.025);\n' +
+      '  float wick = 0.85 + 0.055 * smoothstep(0.48, 0.80, hab) + (cRain + cBloom) * 0.04 - cFire * 0.14;\n' +
+      '  float targetR = max(rBlur * wick, max(txt * (0.92 + cRain * 0.05 - cFire * 0.55), P * 0.62));\n' +
+      '  R = mix(R, targetR, 0.56);\n' +
+      '  if(host < 0.05 && R > 0.0) R = max(0.0, R - 0.020 - cFire * 0.025);\n' +
       '  if(cFire > 0.1) R = max(0.0, R - 0.018 * cFire);\n' +
-      '  float boost = 1.0 + (cRain * 0.85 + cBloom * 1.1);\n' +
-      '  float seedProb = (contour * 0.42 + host * 0.045) * smoothstep(0.30, 0.66, hab) * boost;\n' +
-      '  if(uWarmup > 0.5) seedProb *= (1.50 - vUv.x * 0.65);\n' +
-      '  float creepProb = smoothstep(0.28, 0.62, R) * smoothstep(0.015, 0.24, maxG) * smoothstep(0.28, 0.64, hab) * 0.62 * boost;\n' +
-      '  float thickProb = smoothstep(0.015, 0.25, G) * smoothstep(0.30, 0.68, R) * (0.30 + 0.24 * hab) * boost;\n' +
+      '  float boost = 1.0 + (cRain * 0.75 + cBloom * 0.95);\n' +
+      '  float seedProb = (contour * 0.30 + txt * 0.028) * smoothstep(0.38, 0.74, hab) * boost;\n' +
+      '  if(uWarmup > 0.5) seedProb *= (1.42 - vUv.x * 0.60);\n' +
+      '  float creepProb = smoothstep(0.32, 0.66, R) * smoothstep(0.015, 0.24, maxG) * smoothstep(0.36, 0.72, hab) * 0.44 * boost;\n' +
+      '  float thickProb = smoothstep(0.02, 0.28, G) * smoothstep(0.34, 0.72, R) * (0.22 + 0.20 * hab) * boost;\n' +
       '  float growRate = max(seedProb, max(creepProb, thickProb)) * (1.0 - cFire * 0.85);\n' +
-      '  float onHost = host * (0.28 + 0.70 * smoothstep(0.28, 0.66, hab) + cBloom * 0.24);\n' +
-      '  float tinyFringe = (1.0 - host) * smoothstep(0.42, 0.76, R) * smoothstep(0.52, 0.80, hab) * (0.65 + (cRain + cBloom) * 0.25);\n' +
-      '  float maxCap = clamp((onHost + tinyFringe) * (1.0 - cFire * 0.62), 0.0, 0.98);\n' +
-      '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.065 : 0.028));\n' +
-      '  if(avgG > G + 0.04 && R > 0.34 && dither < 0.32) G = min(maxCap, G + 0.016);\n' +
+      '  float onText = txt * (0.12 + 0.64 * smoothstep(0.38, 0.74, hab) + cBloom * 0.18);\n' +
+      '  float onPaint = P * (0.12 + 0.34 * smoothstep(0.46, 0.82, hab));\n' +
+      '  float onHost = max(onText, onPaint);\n' +
+      '  float tinyFringe = (1.0 - host) * smoothstep(0.48, 0.80, R) * smoothstep(0.56, 0.84, hab) * (0.38 + (cRain + cBloom) * 0.18);\n' +
+      '  float maxCap = clamp((onHost + tinyFringe) * (1.0 - cFire * 0.62), 0.0, 0.86);\n' +
+      '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.055 : 0.022));\n' +
+      '  if(avgG > G + 0.04 && R > 0.38 && dither < 0.24) G = min(maxCap, G + 0.013);\n' +
       '  if(G > maxCap + 0.02 && (host < 0.05 || cFire > 0.15)) G = max(maxCap, G - (R < 0.25 ? 0.06 : 0.024));\n' +
       '  // Fresh typed letters soak the stone with a damp rain stain first before moss creeps in\n' +
-      '  B = max(B - (dither < 0.14 ? 0.006 : 0.0) - cFire * 0.01, max(R * 0.42, max(G * 0.55, txt * (0.74 - cFire * 0.5))));\n' +
+      '  B = max(B - (dither < 0.14 ? 0.006 : 0.0) - cFire * 0.01, max(R * 0.38, max(G * 0.50, txt * (0.68 - cFire * 0.5))));\n' +
       '  if(abs(uBrush.w) > 0.5){\n' +
       '    // Continuous capsule distance between previous and current touch/cursor point\n' +
       '    vec2 pa = (vUv - uBrushPrev) * vec2(uAspect, 1.0);\n' +
       '    vec2 ba = (uBrush.xy - uBrushPrev) * vec2(uAspect, 1.0);\n' +
       '    float seg = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);\n' +
-      '    float bd = length(pa - ba * seg) * (0.72 + 0.56 * hab);\n' +
+      '    float bd = length(pa - ba * seg) * (0.76 + 0.52 * hab);\n' +
       '    if(bd < uBrush.z){\n' +
       '      float fall = smoothstep(uBrush.z, 0.0, bd);\n' +
       '      if(uBrush.w > 0.0){\n' +
-      '        P = max(P, smoothstep(0.22, 0.88, fall) * (0.58 + 0.42 * hab));\n' +
-      '        R = max(R, fall * 0.92);\n' +
-      '        G = max(G, fall * (0.20 + 0.36 * hab));\n' +
-      '        if(dither < fall * 0.72) G = min(0.95, G + 0.065 * (0.55 + hab));\n' +
+      '        // Sparse organic spore-wisp tracing instead of a thick solid carpet\n' +
+      '        float wisp = smoothstep(0.46, 0.82, fbm3(p * 26.0 + 4.1));\n' +
+      '        float paintMask = smoothstep(0.32, 0.92, fall) * wisp;\n' +
+      '        P = max(P, paintMask * 0.48);\n' +
+      '        R = max(R, paintMask * 0.55);\n' +
+      '        G = max(G, paintMask * (0.14 + 0.16 * hab));\n' +
+      '        if(dither < paintMask * 0.32) G = min(0.42, G + 0.024);\n' +
       '      } else {\n' +
       '        P *= (1.0 - fall * 0.92);\n' +
       '        G *= (1.0 - fall * 0.88);\n' +
@@ -929,8 +937,8 @@
       '    float ros = leafRosettes((p + warp * 0.25) * 112.0);\n' +
       '    rosette = ros * 0.72 + grainFine * 0.28;\n' +
       '    pillow = pil.x * (0.42 + 0.58 * pil.y);\n' +
-      '    float edgeNoise = (clumps - 0.5) * 0.17 + (rosette - 0.5) * 0.19;\n' +
-      '    cov = smoothstep(0.07, 0.20, thick + edgeNoise);\n' +
+      '    float edgeNoise = (clumps - 0.5) * 0.19 + (rosette - 0.5) * 0.21;\n' +
+      '    cov = smoothstep(0.11, 0.25, thick + edgeNoise);\n' +
       '    float domeH = smoothstep(0.04, 0.82, thick);\n' +
       '    hC = cov * (0.14 + 0.86 * domeH) * (0.46 * pillow + 0.22 * clumps + 0.32 * rosette);\n' +
       '  }\n' +
@@ -1121,7 +1129,7 @@
         var by = 1 - state.pointer.y / Math.max(1, ch);
         var px = prevBrushX < 0 ? (downX / Math.max(1, cw)) : prevBrushX;
         var py = prevBrushY < 0 ? (1 - downY / Math.max(1, ch)) : prevBrushY;
-        var br = state.pointer.shift ? 0.065 : (isSmall ? 0.022 : 0.028);
+        var br = state.pointer.shift ? 0.065 : (isSmall ? 0.015 : 0.019);
         gl.uniform2f(growLoc.uBrushPrev, px, py);
         gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
       } else {
@@ -1350,7 +1358,7 @@
       var isPaintFrame = (state.pointer.down || state.pointer.tapFrames > 0) && !state.pointer.shift;
       if (state.pointer.tapFrames > 0) state.pointer.tapFrames--;
 
-      if (isPaintFrame && Math.random() < 0.36 && stalks.length < MAX_STALKS) {
+      if (isPaintFrame && Math.random() < 0.10 && stalks.length < MAX_STALKS) {
         stalks.push({
           x: mx / Math.max(1, w), y: my / Math.max(1, h),
           len: 6 + Math.random() * 11, age: 0.08,
@@ -2473,6 +2481,23 @@
     if (!poet.isActive() && state.text.trim()) syncShareHash(false);
   });
   wirePill(resetBtn, function () { MODES[state.mode].reset(); });
+
+  function setInfoOpen(open) {
+    if (!infoCard || !infoBtn) return;
+    infoCard.hidden = !open;
+    infoBtn.classList.toggle('active', !!open);
+    infoBtn.setAttribute('aria-expanded', String(!!open));
+  }
+  if (infoBtn && infoCard) {
+    wirePill(infoBtn, function () { setInfoOpen(infoCard.hidden); });
+    if (infoClose) wirePill(infoClose, function () { setInfoOpen(false); });
+    canvas.addEventListener('pointerdown', function () {
+      if (!infoCard.hidden) setInfoOpen(false);
+    });
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && !infoCard.hidden) setInfoOpen(false);
+    });
+  }
 
   window.addEventListener('themechange', function () {
     setNight(!document.documentElement.classList.contains('light'));
