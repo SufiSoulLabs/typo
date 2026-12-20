@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Typo</title>
+  <meta name="description" content="Words that take root as you type. Living typography in moss, ink and chime.">
+  <meta name="theme-color" content="#f5f2ea">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d241e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%235a8a32'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="stage" aria-label="A living typography canvas. Start typing anywhere; drag to interact."></canvas>
+
+  <!-- Invisible focusable input so desktop & mobile keyboards both work seamlessly -->
+  <textarea id="typebox" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Type words onto the canvas">TYPO</textarea>
+
+  <header class="title">
+    <h1>Typo</h1>
+    <p class="how">Just start typing. Touch to play.</p>
+  </header>
+
+  <nav class="materials" role="tablist" aria-label="Material">
+    <button type="button" data-mode="moss" role="tab" aria-selected="true" class="active">Moss</button>
+    <button type="button" data-mode="ink" role="tab" aria-selected="false">Ink</button>
+    <button type="button" data-mode="chime" role="tab" aria-selected="false">Chime</button>
+  </nav>
+
+  <nav class="actions" aria-label="Actions">
+    <button id="nightBtn" type="button" aria-pressed="false">Night</button>
+    <button id="resetBtn" type="button">Regrow</button>
+  </nav>
+
+  <p class="credit">Made by <a href="https://github.com/SufiSoulLabs">Joe</a> · <span id="hint">Type anywhere · Brush moss or drag to mist · Shift-drag to scrape · Backspace dries</span></p>
+
+  <script src="js/typo.js"></script>
+</body>
+</html>
