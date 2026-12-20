@@ -637,7 +637,24 @@
     ctx.restore();
   }
 
-  // Gallery-grade archival paper (day) / moonlit slate (night) atmospheric backdrop for Ink & Chime
+  // Gallery-grade archival cotton paper (day) / moonlit slate (night) backdrop with cached micro-grain
+  var paperGrainPattern = null;
+  function getPaperGrain(targetCtx) {
+    if (paperGrainPattern) return paperGrainPattern;
+    var gc = document.createElement('canvas');
+    gc.width = 128; gc.height = 128;
+    var gctx = gc.getContext('2d');
+    var img = gctx.createImageData(128, 128);
+    var d = img.data;
+    for (var i = 0; i < d.length; i += 4) {
+      var n = (Math.random() * 255) | 0;
+      d[i] = n; d[i + 1] = n; d[i + 2] = n; d[i + 3] = 18;
+    }
+    gctx.putImageData(img, 0, 0);
+    paperGrainPattern = targetCtx.createPattern(gc, 'repeat');
+    return paperGrainPattern;
+  }
+
   function drawGround(targetCtx, w, h, night) {
     var cx = w * 0.36, cy = h * 0.28;
     var rad = Math.max(w, h) * 0.92;
@@ -651,6 +668,14 @@
     }
     targetCtx.fillStyle = g;
     targetCtx.fillRect(0, 0, w, h);
+    var pat = getPaperGrain(targetCtx);
+    if (pat) {
+      targetCtx.save();
+      targetCtx.globalAlpha = night ? 0.32 : 0.45;
+      targetCtx.fillStyle = pat;
+      targetCtx.fillRect(0, 0, w, h);
+      targetCtx.restore();
+    }
   }
 
   function boxBlurHalo(src, dst, tmp, w, h, r) {

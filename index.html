@@ -7,7 +7,7 @@
   <meta name="description" content="Words that take root as you type. Living typography in moss, ink and chime.">
   <meta name="theme-color" content="#f5f2ea">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d241e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%235a8a32'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=12">
+  <link rel="stylesheet" href="css/style.css?v=13">
 </head>
 <body>
   <canvas id="glstage" aria-hidden="true"></canvas>
@@ -18,7 +18,7 @@
 
   <header class="title">
     <h1>Typo</h1>
-    <p class="how">Living micro-poems. Watch, touch, or type your own.</p>
+    <p class="how">Living micro-poems · watch, trace, or type</p>
   </header>
 
   <div class="top-controls">
@@ -27,10 +27,9 @@
       <button type="button" data-mode="ink" role="tab" aria-selected="false">Ink</button>
       <button type="button" data-mode="chime" role="tab" aria-selected="false">Chime</button>
     </nav>
-    <nav class="sub-actions" aria-label="Canvas actions">
+    <div class="sub-actions">
       <button id="resetBtn" type="button">Regrow</button>
-      <button id="infoBtn" type="button" class="icon-pill" aria-expanded="false" aria-controls="infoCard" aria-label="Words with special effects">?</button>
-    </nav>
+    </div>
   </div>
 
   <aside id="infoCard" class="info-card" hidden aria-label="Words with special effects">
@@ -38,7 +37,7 @@
       <h2>Living words</h2>
       <button id="infoClose" type="button" class="info-close" aria-label="Close">×</button>
     </div>
-    <p class="info-sub">Type any of these words to shift the atmosphere:</p>
+    <p class="info-sub">Type any of these to shift the atmosphere</p>
     <dl class="info-list">
       <div><dt>rain, tears, dew, storm</dt><dd>rainfall &amp; damp sheen</dd></div>
       <div><dt>fire, sun, flame, ash</dt><dd>embers &amp; warm scorch</dd></div>
@@ -61,10 +60,11 @@
 
   <div class="corner-action bottom-right">
     <button id="nightBtn" type="button" aria-pressed="false">Night</button>
+    <button id="infoBtn" type="button" class="icon-pill" aria-expanded="false" aria-controls="infoCard" aria-label="Words with special effects">?</button>
   </div>
 
   <p class="credit">Made by <a href="https://github.com/SufiSoulLabs">Joe</a> · <span id="hint">Watch it write · Drag to bloom flowers · Type your own · Share URL to send a poem</span></p>
 
-  <script src="js/typo.js?v=12"></script>
+  <script src="js/typo.js?v=13"></script>
 </body>
 </html>
