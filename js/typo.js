@@ -38,7 +38,7 @@
   };
 
   var HINTS = {
-    moss: 'Watch it write · Drag to paint moss · Type your own · Share URL to send a poem',
+    moss: 'Watch it write · Drag to bloom flowers · Type your own · Share URL to send a poem',
     ink: 'Watch it write · Sweep for wind · Type your own · Share URL to send a poem',
     chime: 'Watch it sing · Click for marbles · Type your own · Share URL to send a poem'
   };
@@ -739,9 +739,64 @@
     var stalks = [];
     var spores = [];
     var fireflies = [];
+    var flowers = [];
     var MAX_STALKS = isSmall ? 95 : 165;
+    var MAX_FLOWERS = isSmall ? 46 : 74;
     var lightX = -0.54, lightY = 0.62;
     var prevBrushX = -1, prevBrushY = -1;
+    var lastFlowerX = -999, lastFlowerY = -999;
+
+    var FLOWER_PALETTES = [
+      { day: '#fffcf2', dayEdge: '#cfc4aa', night: '#f6efda', centerDay: '#d99a26', centerNight: '#f0c862', petals: 8 }, // chamomile
+      { day: '#8eb1d4', dayEdge: '#688eb4', night: '#94bee6', centerDay: '#e5b83e', centerNight: '#f5d272', petals: 5 }, // forget-me-not
+      { day: '#e29d93', dayEdge: '#bf796f', night: '#e8aba2', centerDay: '#c78328', centerNight: '#edc264', petals: 5 }, // wild rose
+      { day: '#efc95a', dayEdge: '#c9a136', night: '#f5d874', centerDay: '#9e6218', centerNight: '#fff2be', petals: 6 }, // buttercup
+      { day: '#b8a5d6', dayEdge: '#927eb3', night: '#c4b3e4', centerDay: '#e2b648', centerNight: '#f4d272', petals: 6 }  // meadow clover
+    ];
+
+    function spawnFlower(nx, ny, autoBloom) {
+      var activeCount = 0;
+      for (var i = 0; i < flowers.length; i++) if (!flowers[i].fading) activeCount++;
+      if (activeCount >= MAX_FLOWERS) {
+        for (var j = 0; j < flowers.length; j++) {
+          if (!flowers[j].fading) { flowers[j].fading = true; break; }
+        }
+      }
+      var specIdx = (Math.random() * FLOWER_PALETTES.length) | 0;
+      var spec = FLOWER_PALETTES[specIdx];
+      var baseR = autoBloom ? (6.5 + Math.random() * 4.5) : (isSmall ? (8.5 + Math.random() * 6.0) : (10.0 + Math.random() * 7.5));
+      flowers.push({
+        x: nx, y: ny,
+        r: baseR,
+        species: specIdx,
+        petals: spec.petals,
+        rot: Math.random() * Math.PI * 2,
+        leafA: Math.random() * Math.PI * 2,
+        twoLeaves: Math.random() < 0.68,
+        age: 0.08,
+        alpha: 1,
+        fading: false,
+        auto: !!autoBloom,
+        phase: Math.random() * Math.PI * 2,
+        sway: 0, swayV: 0
+      });
+    }
+
+    function onTrace(px, py, isStart) {
+      if (state.pointer.shift || state.w < 1 || state.h < 1) return;
+      var spacing = isSmall ? 34 : 44;
+      if (isStart || lastFlowerX < -500 || Math.hypot(px - lastFlowerX, py - lastFlowerY) >= spacing) {
+        var jx = isStart ? 0 : (Math.random() - 0.5) * 14;
+        var jy = isStart ? 0 : (Math.random() - 0.5) * 14;
+        spawnFlower(
+          Math.max(0.03, Math.min(0.97, (px + jx) / state.w)),
+          Math.max(0.04, Math.min(0.96, (py + jy) / state.h)),
+          false
+        );
+        lastFlowerX = px;
+        lastFlowerY = py;
+      }
+    }
 
     var VS = '#version 300 es\n' +
       'in vec2 aPos; out vec2 vUv;\n' +
@@ -1121,7 +1176,7 @@
       gl.uniform1f(growLoc.uWarmup, warmup ? 1 : 0);
       gl.uniform4f(growLoc.uClimate, world.rain, world.fire, world.bloom, world.beat);
 
-      var painting = allowBrush && (state.pointer.down || state.pointer.tapFrames > 0);
+      var painting = allowBrush && state.pointer.shift && state.pointer.down;
       if (painting) {
         var cw = canvas.clientWidth || state.w;
         var ch = canvas.clientHeight || state.h;
@@ -1129,9 +1184,8 @@
         var by = 1 - state.pointer.y / Math.max(1, ch);
         var px = prevBrushX < 0 ? (downX / Math.max(1, cw)) : prevBrushX;
         var py = prevBrushY < 0 ? (1 - downY / Math.max(1, ch)) : prevBrushY;
-        var br = state.pointer.shift ? 0.065 : (isSmall ? 0.015 : 0.019);
         gl.uniform2f(growLoc.uBrushPrev, px, py);
-        gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
+        gl.uniform4f(growLoc.uBrush, bx, by, 0.065, -1);
       } else {
         gl.uniform2f(growLoc.uBrushPrev, 0, 0);
         gl.uniform4f(growLoc.uBrush, 0, 0, 0, 0);
@@ -1205,7 +1259,9 @@
         simA = makeFBO(growW, growH);
         simB = makeFBO(growW, growH);
       }
+      var savedFlowers = flowers.slice();
       reset();
+      flowers = savedFlowers;
     }
 
     function reset() {
@@ -1213,8 +1269,11 @@
       clearSim();
       stalks.length = 0;
       spores.length = 0;
+      flowers.length = 0;
       prevBrushX = -1;
       prevBrushY = -1;
+      lastFlowerX = -999;
+      lastFlowerY = -999;
 
       var spots = [];
       for (var i = 0, n = simW * simH; i < n; i++) {
@@ -1355,21 +1414,14 @@
         sound.mossBrush(speed, state.pointer.shift);
       }
 
-      var isPaintFrame = (state.pointer.down || state.pointer.tapFrames > 0) && !state.pointer.shift;
       if (state.pointer.tapFrames > 0) state.pointer.tapFrames--;
-
-      if (isPaintFrame && Math.random() < 0.10 && stalks.length < MAX_STALKS) {
-        stalks.push({
-          x: mx / Math.max(1, w), y: my / Math.max(1, h),
-          len: 6 + Math.random() * 11, age: 0.08,
-          lean: (Math.random() - 0.5) * 0.6, bend: 0, bendV: 0,
-          phase: Math.random() * Math.PI * 2, hasCapsule: Math.random() < 0.7,
-          painted: true
-        });
+      if (!state.pointer.down) {
+        lastFlowerX = -999;
+        lastFlowerY = -999;
       }
 
-      // BLOOM sprouts extra golden fruiting stalks along letter contours
-      if (world.bloom > 0.35 && stalks.length < MAX_STALKS && Math.random() < 0.22 * world.bloom) {
+      // BLOOM sprouts extra golden fruiting stalks + occasional tiny wildflower buds along letter contours
+      if (world.bloom > 0.35 && stalks.length < MAX_STALKS && Math.random() < 0.20 * world.bloom) {
         for (var tries = 0; tries < 8; tries++) {
           var bi = (Math.random() * simW * simH) | 0;
           if (edge[bi]) {
@@ -1380,6 +1432,19 @@
               phase: Math.random() * Math.PI * 2, hasCapsule: true
             });
             break;
+          }
+        }
+      }
+      if (world.bloom > 0.55 && Math.random() < 0.035 * world.bloom) {
+        var autoCount = 0;
+        for (var ac = 0; ac < flowers.length; ac++) if (flowers[ac].auto && !flowers[ac].fading) autoCount++;
+        if (autoCount < 7) {
+          for (var bt = 0; bt < 8; bt++) {
+            var ei = (Math.random() * simW * simH) | 0;
+            if (edge[ei]) {
+              spawnFlower((ei % simW) / simW, ((ei / simW) | 0) / simH, true);
+              break;
+            }
           }
         }
       }
@@ -1400,6 +1465,30 @@
       var windPush = world.wind * (0.065 + 0.045 * Math.sin(t * 3.1));
       var cadenceGust = Math.max(0, world.energy - 0.55) * 0.025 * Math.sin(t * 5.2);
       var quietScale = 1 - world.quiet * 0.55;
+
+      for (var fl = flowers.length - 1; fl >= 0; fl--) {
+        var bw = flowers[fl];
+        if (bw.age < 1) bw.age = Math.min(1, bw.age + (reduceMotion ? 0.35 : 0.068) * quietScale);
+        if (bw.fading) {
+          bw.alpha -= 0.025;
+          if (bw.alpha <= 0) { flowers.splice(fl, 1); continue; }
+        }
+        var fx = bw.x * w, fy = bw.y * h;
+        if (activeBrush) {
+          var fdx = fx - mx, fdy = fy - my;
+          var fd2 = fdx * fdx + fdy * fdy;
+          if (state.pointer.down && state.pointer.shift && fd2 < 2400) {
+            flowers.splice(fl, 1);
+            continue;
+          }
+          if (fd2 < 3600) {
+            bw.swayV += (mvx * 0.004) * (1 - Math.sqrt(fd2) / 60);
+          }
+        }
+        bw.swayV += windPush * 0.25 - bw.sway * 0.09;
+        bw.swayV *= 0.86;
+        bw.sway = Math.max(-0.45, Math.min(0.45, bw.sway + bw.swayV * quietScale));
+      }
 
       for (var i = stalks.length - 1; i >= 0; i--) {
         var st = stalks[i];
@@ -1515,6 +1604,78 @@
         }
       }
 
+      // Pressed botanical wildflowers bloomed by screen tracing or BLOOM poems
+      if (flowers.length) {
+        var leafCol = night ? '#44654a' : '#5e7a42';
+        for (var fl = 0; fl < flowers.length; fl++) {
+          var bw = flowers[fl];
+          var open = 1 - Math.pow(1 - bw.age, 3);
+          var r = bw.r * (0.25 + 0.75 * open);
+          if (r < 0.8) continue;
+          var fx = bw.x * w, fy = bw.y * h;
+          var spec = FLOWER_PALETTES[bw.species];
+          var drift = Math.sin(t * 1.1 + bw.phase) * 0.08 + bw.sway;
+          var rot = bw.rot + drift;
+
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.globalAlpha = bw.alpha * Math.min(1, bw.age * 2.2);
+
+          // Soft directional drop shadow matching live raking light
+          ctx.fillStyle = night ? 'rgba(0,0,0,0.34)' : 'rgba(24,32,20,0.14)';
+          ctx.beginPath();
+          ctx.arc(shDx * 0.85, shDy * 0.85, r * 0.92, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Tiny sage-olive botanical leaves tucked behind petals
+          ctx.fillStyle = leafCol;
+          var leafCount = bw.twoLeaves ? 2 : 1;
+          for (var lv = 0; lv < leafCount; lv++) {
+            var la = bw.leafA + drift * 0.6 + lv * 2.15;
+            ctx.save();
+            ctx.rotate(la);
+            ctx.beginPath();
+            ctx.ellipse(r * 0.95, 0, r * 0.56, r * 0.24, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // Delicate layered petals
+          ctx.fillStyle = night ? spec.night : spec.day;
+          ctx.strokeStyle = night ? 'rgba(255,250,235,0.22)' : spec.dayEdge;
+          ctx.lineWidth = 0.65;
+          var pLen = bw.petals >= 8 ? r * 0.54 : r * 0.50;
+          var pWid = bw.petals >= 8 ? r * 0.21 : r * 0.30;
+          var pOff = r * 0.54;
+          for (var pt = 0; pt < bw.petals; pt++) {
+            var pa = rot + (pt * Math.PI * 2) / bw.petals;
+            ctx.save();
+            ctx.rotate(pa);
+            ctx.beginPath();
+            ctx.ellipse(pOff, 0, pLen, pWid, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          // Golden stamen center + micro-pollen ring
+          ctx.fillStyle = night ? spec.centerNight : spec.centerDay;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(1.6, r * 0.27), 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = night ? 'rgba(255,248,214,0.75)' : 'rgba(130,82,22,0.45)';
+          for (var d = 0; d < 3; d++) {
+            var da = rot + d * 2.09;
+            ctx.beginPath();
+            ctx.arc(Math.cos(da) * r * 0.13, Math.sin(da) * r * 0.13, Math.max(0.55, r * 0.065), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        ctx.globalAlpha = 1;
+      }
+
       if (spores.length) {
         for (var k = 0; k < spores.length; k++) {
           var sp = spores[k];
@@ -1554,7 +1715,7 @@
       }
     }
 
-    return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, onImpulse: onImpulse, step: step, render: render };
+    return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, onImpulse: onImpulse, onTrace: onTrace, step: step, render: render };
   })();
 
   // =========================================================================
@@ -2430,6 +2591,7 @@
     state.pointer.vx = 0; state.pointer.vy = 0;
     state.pointer.shift = !!e.shiftKey;
     markPlaying();
+    if (state.mode === 'moss') moss.onTrace(e.clientX, e.clientY, true);
     if (!lastWasTouch && document.activeElement !== typebox) focusTypebox(false);
   });
   // Let clean taps go straight to click (opens keyboard in 1 tap on iOS & Android);
@@ -2446,6 +2608,7 @@
   canvas.addEventListener('pointermove', function (e) {
     state.pointer.inside = true;
     updatePointer(e);
+    if (state.pointer.down && state.mode === 'moss') moss.onTrace(e.clientX, e.clientY, false);
   });
   canvas.addEventListener('pointerup', function () { state.pointer.down = false; });
   canvas.addEventListener('pointercancel', function () { state.pointer.down = false; });
