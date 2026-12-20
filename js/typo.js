@@ -21,6 +21,7 @@
   var state = {
     text: (typebox.value || 'TYPO').toUpperCase(),
     prevTextLen: (typebox.value || 'TYPO').length,
+    lastChar: '',
     mode: 'moss',
     night: document.documentElement.classList.contains('night'),
     playing: false,
@@ -30,9 +31,9 @@
   };
 
   var HINTS = {
-    moss: 'Type anywhere · Brush moss or drag to mist · Shift-drag to scrape · Backspace dries',
+    moss: 'Type anywhere · Drag to paint moss · Move to shift light · Shift-drag to scrape',
     ink: 'Type anywhere · Sweep cursor for wind · Backspace bursts to smoke',
-    chime: 'Type anywhere · Click to drop marbles · Backspace frees trapped balls'
+    chime: 'Type to play notes · Click to drop marbles · Backspace frees trapped balls'
   };
 
   function markPlaying() {
@@ -40,6 +41,158 @@
     state.playing = true;
     document.body.classList.add('playing');
   }
+
+  // ---------- procedural WebAudio Foley (zero audio files, shared by all 3 modes) ----------
+  var sound = (function () {
+    var ac = null;
+    var noiseBuf = null;
+    var lastChimeAt = 0;
+    var lastBrushAt = 0;
+    var SCALE = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77];
+
+    function unlock() {
+      if (ac) {
+        if (ac.state === 'suspended') ac.resume().catch(function () {});
+        return;
+      }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        ac = new AC();
+        var len = Math.floor(ac.sampleRate * 0.8);
+        noiseBuf = ac.createBuffer(1, len, ac.sampleRate);
+        var data = noiseBuf.getChannelData(0);
+        for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      } catch (e) { ac = null; }
+    }
+
+    function ready() { return ac && ac.state === 'running'; }
+
+    function noiseBurst(freq, q, vol, dur, filterType) {
+      if (!ready() || !noiseBuf) return;
+      var now = ac.currentTime;
+      var src = ac.createBufferSource();
+      src.buffer = noiseBuf;
+      var flt = ac.createBiquadFilter();
+      flt.type = filterType || 'bandpass';
+      flt.frequency.setValueAtTime(freq, now);
+      flt.Q.setValueAtTime(q, now);
+      var g = ac.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), now + Math.min(0.015, dur * 0.25));
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      src.connect(flt).connect(g).connect(ac.destination);
+      src.start(now, Math.random() * 0.4, dur + 0.02);
+    }
+
+    function chimeNote(idxOrNorm, energy, isIndex) {
+      if (!ready()) return;
+      var now = ac.currentTime;
+      if (!isIndex && now - lastChimeAt < 0.032) return;
+      lastChimeAt = now;
+      var idx = isIndex
+        ? ((idxOrNorm % SCALE.length) + SCALE.length) % SCALE.length
+        : Math.max(0, Math.min(SCALE.length - 1, Math.floor(idxOrNorm * SCALE.length)));
+      var freq = SCALE[idx];
+      var vol = Math.min(0.11, 0.02 + energy * 0.09);
+
+      var osc = ac.createOscillator();
+      var over = ac.createOscillator();
+      var g = ac.createGain();
+      var g2 = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      over.type = 'triangle';
+      over.frequency.setValueAtTime(freq * 2.756, now);
+
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+      g2.gain.setValueAtTime(0.0001, now);
+      g2.gain.exponentialRampToValueAtTime(vol * 0.24, now + 0.006);
+      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      osc.connect(g).connect(ac.destination);
+      over.connect(g2).connect(ac.destination);
+      osc.start(now); over.start(now);
+      osc.stop(now + 0.58); over.stop(now + 0.16);
+    }
+
+    function mossKey(isDelete) {
+      if (!ready()) return;
+      var now = ac.currentTime;
+      if (isDelete) {
+        noiseBurst(1900 + Math.random() * 500, 1.4, 0.028, 0.085, 'highpass');
+        return;
+      }
+      // Damp raindrop-on-stone organic bloop + tiny earth tap
+      var osc = ac.createOscillator();
+      var g = ac.createGain();
+      var base = 240 + Math.random() * 140;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.55, now + 0.065);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.036, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now); osc.stop(now + 0.11);
+      noiseBurst(900, 1.2, 0.012, 0.05, 'bandpass');
+    }
+
+    function mossBrush(speed, scrape) {
+      if (!ready()) return;
+      var now = ac.currentTime;
+      if (now - lastBrushAt < 0.065) return;
+      lastBrushAt = now;
+      var s = Math.min(1, speed / 26);
+      if (scrape) {
+        noiseBurst(1600 + s * 900, 1.8, 0.012 + s * 0.026, 0.09, 'bandpass');
+      } else {
+        noiseBurst(680 + s * 520, 1.1, 0.008 + s * 0.022, 0.10, 'bandpass');
+      }
+    }
+
+    function inkKey(isDelete) {
+      if (!ready()) return;
+      var now = ac.currentTime;
+      if (isDelete) {
+        noiseBurst(460, 0.9, 0.042, 0.15, 'lowpass');
+        return;
+      }
+      // Wet calligraphy ink flick
+      var osc = ac.createOscillator();
+      var g = ac.createGain();
+      var f = 320 + Math.random() * 120;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.52, now + 0.055);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.032, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      osc.connect(g).connect(ac.destination);
+      osc.start(now); osc.stop(now + 0.085);
+      noiseBurst(1300, 1.5, 0.014, 0.045, 'bandpass');
+    }
+
+    function inkSwoosh(speed) {
+      if (!ready() || speed < 5) return;
+      var now = ac.currentTime;
+      if (now - lastBrushAt < 0.085) return;
+      lastBrushAt = now;
+      var s = Math.min(1, speed / 34);
+      noiseBurst(380 + s * 520, 1.3, 0.007 + s * 0.022, 0.12, 'bandpass');
+    }
+
+    return {
+      unlock: unlock,
+      chimeNote: chimeNote,
+      mossKey: mossKey,
+      mossBrush: mossBrush,
+      inkKey: inkKey,
+      inkSwoosh: inkSwoosh
+    };
+  })();
 
   // ---------- typography layout & shared glyph mask ----------
   var simW = 0, simH = 0;
@@ -154,7 +307,7 @@
 
     if (notify && MODES[state.mode] && MODES[state.mode].onMaskChange) {
       var isDelete = state.text.length < state.prevTextLen;
-      MODES[state.mode].onMaskChange(added, removed, isDelete);
+      MODES[state.mode].onMaskChange(added, removed, isDelete, true);
     }
     state.prevTextLen = state.text.length;
   }
@@ -180,7 +333,10 @@
 
     var stalks = [];
     var spores = [];
+    var fireflies = [];
     var MAX_STALKS = isSmall ? 140 : 240;
+    var lightX = -0.54, lightY = 0.62;
+    var prevBrushX = -1, prevBrushY = -1;
 
     var VS = '#version 300 es\n' +
       'in vec2 aPos; out vec2 vUv;\n' +
@@ -245,7 +401,7 @@
     var GROW_FS = '#version 300 es\nprecision highp float;\n' +
       'in vec2 vUv; out vec4 o;\n' +
       'uniform sampler2D uSim, uText;\n' +
-      'uniform vec2 uTexel;\n' +
+      'uniform vec2 uTexel, uBrushPrev;\n' +
       'uniform float uAspect, uSeed, uWarmup;\n' +
       'uniform vec4 uBrush;\n' +
       BASE_NOISE +
@@ -285,10 +441,14 @@
       '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.065 : 0.028));\n' +
       '  if(avgG > G + 0.04 && R > 0.34 && dither < 0.32) G = min(maxCap, G + 0.016);\n' +
       '  if(G > maxCap + 0.02 && host < 0.05) G = max(maxCap, G - (R < 0.25 ? 0.06 : 0.028));\n' +
-      '  B = max(B - (dither < 0.14 ? 0.006 : 0.0), max(R * 0.38, G * 0.55));\n' +
+      '  // Fresh typed letters soak the stone with a damp rain stain first before moss creeps in\n' +
+      '  B = max(B - (dither < 0.14 ? 0.006 : 0.0), max(R * 0.42, max(G * 0.55, txt * 0.74)));\n' +
       '  if(abs(uBrush.w) > 0.5){\n' +
-      '    vec2 bp = (vUv - uBrush.xy) * vec2(uAspect, 1.0);\n' +
-      '    float bd = length(bp) * (0.72 + 0.56 * hab);\n' +
+      '    // Continuous capsule distance between previous and current touch/cursor point\n' +
+      '    vec2 pa = (vUv - uBrushPrev) * vec2(uAspect, 1.0);\n' +
+      '    vec2 ba = (uBrush.xy - uBrushPrev) * vec2(uAspect, 1.0);\n' +
+      '    float seg = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);\n' +
+      '    float bd = length(pa - ba * seg) * (0.72 + 0.56 * hab);\n' +
       '    if(bd < uBrush.z){\n' +
       '      float fall = smoothstep(uBrush.z, 0.0, bd);\n' +
       '      if(uBrush.w > 0.0){\n' +
@@ -307,11 +467,11 @@
       '}';
 
     // Macro Velvet Moss Display Shader:
-    // early-out on empty paper + hardware dFdx/dFdy normals (40x faster on mobile GPUs!)
+    // early-out on empty paper + hardware dFdx/dFdy normals + live raking light
     var DISPLAY_FS = '#version 300 es\nprecision highp float;\n' +
       'in vec2 vUv; out vec4 o;\n' +
       'uniform sampler2D uSim, uText;\n' +
-      'uniform vec2 uRes;\n' +
+      'uniform vec2 uRes, uLight;\n' +
       'uniform float uAspect, uNight;\n' +
       BASE_NOISE +
       MOSS_GEO +
@@ -327,9 +487,10 @@
       '  vec3 stoneDay = vec3(0.952, 0.938, 0.904) - (grainMed - 0.5) * 0.052 - (grainFine - 0.5) * 0.030 - speck * 0.022;\n' +
       '  vec3 stoneNight = vec3(0.050, 0.060, 0.070) + (grainMed - 0.5) * 0.025 + (grainFine - 0.5) * 0.016;\n' +
       '  vec3 ground = mix(stoneDay, stoneNight, uNight);\n' +
-      '  ground *= 1.0 - length((vUv - vec2(0.30, 0.74)) * vec2(0.72, 0.85)) * 0.17;\n' +
-      '  float wet = clamp(damp * 0.65 + stain * 0.34, 0.0, 1.0);\n' +
-      '  ground = mix(ground, ground * mix(vec3(0.76, 0.77, 0.71), vec3(0.54, 0.60, 0.58), uNight), wet * 0.55);\n' +
+      '  vec2 lightSpot = vec2(0.5 + uLight.x * 0.32, 0.5 + uLight.y * 0.32);\n' +
+      '  ground *= 1.0 - length((vUv - lightSpot) * vec2(0.72, 0.85)) * 0.17;\n' +
+      '  float wet = clamp(damp * 0.65 + stain * 0.38, 0.0, 1.0);\n' +
+      '  ground = mix(ground, ground * mix(vec3(0.75, 0.76, 0.70), vec3(0.52, 0.59, 0.57), uNight), wet * 0.58);\n' +
       '  // 2. Weathered carved slate/basalt typography\n' +
       '  vec2 px = 1.0 / uRes;\n' +
       '  vec3 baseCol = ground;\n' +
@@ -342,8 +503,8 @@
       '    baseCol -= clamp(txt - txtUL, 0.0, 1.0) * mix(0.11, 0.16, uNight);\n' +
       '    baseCol += clamp(txt - txtDR, 0.0, 1.0) * mix(0.05, 0.07, uNight);\n' +
       '  }\n' +
-      '  // 3. Soft 3-tap directional cast shadow thrown by raised moss pillows\n' +
-      '  vec2 sunUV = vec2(-0.52 / uAspect, 0.64);\n' +
+      '  // 3. Soft 3-tap directional cast shadow pivoting smoothly with live light\n' +
+      '  vec2 sunUV = vec2(uLight.x / uAspect, uLight.y);\n' +
       '  float sh = texture(uSim, vUv + sunUV * 0.0045).g * 0.45 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0110).g * 0.35 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0195).g * 0.20;\n' +
@@ -367,7 +528,7 @@
       '  if(cov > 0.005){\n' +
       '    float youngEdge = smoothstep(0.06, 0.30, thick) * (1.0 - smoothstep(0.38, 0.72, thick));\n' +
       '    vec3 N = normalize(vec3(-dH.x * 22.0, -dH.y * 22.0, 1.0));\n' +
-      '    vec3 L = normalize(vec3(-0.54, 0.62, 0.57));\n' +
+      '    vec3 L = normalize(vec3(uLight.x, uLight.y, 0.58));\n' +
       '    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));\n' +
       '    float diff = clamp(dot(N, L), 0.0, 1.0);\n' +
       '    float wrap = clamp((dot(N, L) + 0.52) / 1.52, 0.0, 1.0);\n' +
@@ -386,11 +547,11 @@
       '    mossCol = mix(mossCol, cYoung, youngEdge * wrap * 0.52);\n' +
       '    float tipMask = smoothstep(0.46, 0.92, rosette) * (0.35 + 0.65 * pillow);\n' +
       '    float velvetSheen = pow(1.0 - clamp(N.z, 0.0, 1.0), 2.0) * wrap;\n' +
-      '    mossCol = mix(mossCol, cTip, clamp(tipMask * diff * 0.72 + velvetSheen * 0.38, 0.0, 0.85));\n' +
+      '    mossCol = mix(mossCol, cTip, clamp(tipMask * diff * 0.72 + velvetSheen * 0.42, 0.0, 0.85));\n' +
       '    float lichen = smoothstep(0.76, 0.88, vnoise(p * 44.0 + 19.3)) * smoothstep(0.42, 0.78, thick) * (0.5 + 0.5 * diff);\n' +
       '    mossCol = mix(mossCol, mix(vec3(0.71, 0.75, 0.63), vec3(0.48, 0.56, 0.50), uNight), lichen * 0.55);\n' +
-      '    float dew = pow(clamp(dot(N, H), 0.0, 1.0), 38.0) * smoothstep(0.62, 0.95, rosette) * (0.3 + 0.7 * damp);\n' +
-      '    mossCol += mix(vec3(0.85, 0.88, 0.68), vec3(0.95, 0.90, 0.65), uNight) * dew * 0.55;\n' +
+      '    float dew = pow(clamp(dot(N, H), 0.0, 1.0), 34.0) * smoothstep(0.60, 0.95, rosette) * (0.35 + 0.65 * damp);\n' +
+      '    mossCol += mix(vec3(0.88, 0.90, 0.72), vec3(0.95, 0.90, 0.65), uNight) * dew * 0.68;\n' +
       '    mossCol *= (0.52 + 0.48 * smoothstep(0.0, 0.36, cov));\n' +
       '    baseCol = mix(baseCol, mossCol, cov);\n' +
       '  }\n' +
@@ -450,12 +611,14 @@
         uAspect: gl.getUniformLocation(growProg, 'uAspect'),
         uSeed: gl.getUniformLocation(growProg, 'uSeed'),
         uWarmup: gl.getUniformLocation(growProg, 'uWarmup'),
-        uBrush: gl.getUniformLocation(growProg, 'uBrush')
+        uBrush: gl.getUniformLocation(growProg, 'uBrush'),
+        uBrushPrev: gl.getUniformLocation(growProg, 'uBrushPrev')
       };
       dispLoc = {
         uSim: gl.getUniformLocation(displayProg, 'uSim'),
         uText: gl.getUniformLocation(displayProg, 'uText'),
         uRes: gl.getUniformLocation(displayProg, 'uRes'),
+        uLight: gl.getUniformLocation(displayProg, 'uLight'),
         uAspect: gl.getUniformLocation(displayProg, 'uAspect'),
         uNight: gl.getUniformLocation(displayProg, 'uNight')
       };
@@ -539,9 +702,13 @@
         var ch = canvas.clientHeight || state.h;
         var bx = state.pointer.x / Math.max(1, cw);
         var by = 1 - state.pointer.y / Math.max(1, ch);
+        var px = prevBrushX < 0 ? (downX / Math.max(1, cw)) : prevBrushX;
+        var py = prevBrushY < 0 ? (1 - downY / Math.max(1, ch)) : prevBrushY;
         var br = state.pointer.shift ? 0.065 : (isSmall ? 0.022 : 0.028);
+        gl.uniform2f(growLoc.uBrushPrev, px, py);
         gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
       } else {
+        gl.uniform2f(growLoc.uBrushPrev, 0, 0);
         gl.uniform4f(growLoc.uBrush, 0, 0, 0, 0);
       }
 
@@ -576,6 +743,26 @@
       }
     }
 
+    function seedFireflies(pool) {
+      fireflies.length = 0;
+      if (!pool.length) return;
+      var count = isSmall ? 10 : 15;
+      for (var i = 0; i < count; i++) {
+        var idx = pool[(Math.random() * pool.length) | 0];
+        fireflies.push({
+          ax: (idx % simW) / simW,
+          ay: ((idx / simW) | 0) / simH,
+          rx: 0.015 + Math.random() * 0.045,
+          ry: 0.015 + Math.random() * 0.055,
+          sx: 0.35 + Math.random() * 0.55,
+          sy: 0.28 + Math.random() * 0.45,
+          phase: Math.random() * Math.PI * 2,
+          pulse: 1.2 + Math.random() * 1.6,
+          warm: Math.random() < 0.55
+        });
+      }
+    }
+
     function alloc() {
       var mdpr = mossDpr();
       var cw = Math.max(1, Math.round(state.w * mdpr));
@@ -601,12 +788,15 @@
       clearSim();
       stalks.length = 0;
       spores.length = 0;
+      prevBrushX = -1;
+      prevBrushY = -1;
 
       var spots = [];
       for (var i = 0, n = simW * simH; i < n; i++) {
         if (edge[i] || (mask[i] && Math.random() < 0.14)) spots.push(i);
       }
       spawnStalksFromPool(spots, Math.min(isSmall ? 45 : 68, spots.length), true);
+      seedFireflies(spots);
 
       // Keep boot instant on phones: only 12 fast passes upfront, rest blooms smoothly over ~1.5s
       if (hasGL) {
@@ -615,11 +805,31 @@
       }
     }
 
-    function onMaskChange(added, removed, isDelete) {
+    function onMaskChange(added, removed, isDelete, fromTyping) {
       uploadTypographyTexture();
+      if (fromTyping && (added.length || removed.length)) {
+        sound.mossKey(isDelete);
+      }
       if (added.length) {
         var addedEdges = added.filter(function (i) { return edge[i]; });
-        if (addedEdges.length) spawnStalksFromPool(addedEdges, Math.min(14, addedEdges.length), false);
+        if (addedEdges.length) {
+          spawnStalksFromPool(addedEdges, Math.min(14, addedEdges.length), false);
+          if (fromTyping) {
+            var mistCount = Math.min(14, addedEdges.length);
+            for (var m = 0; m < mistCount; m++) {
+              var mi = addedEdges[(Math.random() * addedEdges.length) | 0];
+              spores.push({
+                x: (mi % simW) / simW,
+                y: ((mi / simW) | 0) / simH,
+                vx: (Math.random() - 0.5) * 0.0014,
+                vy: -0.0004 - Math.random() * 0.0012,
+                life: 0.85,
+                mist: true
+              });
+            }
+          }
+        }
+        if (fireflies.length < 10) seedFireflies(addedEdges.length ? addedEdges : added);
       }
       if (removed.length) {
         for (var i = stalks.length - 1; i >= 0; i--) {
@@ -664,12 +874,40 @@
           var passes = (reduceMotion || isSmall) ? 1 : 2;
           for (var p = 0; p < passes; p++) runGrowPass(false, true);
         }
+        if (state.pointer.down || state.pointer.tapFrames > 0) {
+          var bcw = canvas.clientWidth || state.w;
+          var bch = canvas.clientHeight || state.h;
+          prevBrushX = state.pointer.x / Math.max(1, bcw);
+          prevBrushY = 1 - state.pointer.y / Math.max(1, bch);
+        } else {
+          prevBrushX = -1;
+          prevBrushY = -1;
+        }
       }
 
       var mx = state.pointer.x, my = state.pointer.y;
-      var mvx = state.pointer.vx;
+      var mvx = state.pointer.vx, mvy = state.pointer.vy;
       var activeBrush = state.pointer.inside || state.pointer.down;
       var w = state.w, h = state.h;
+
+      // Smooth live raking light: gentle sunlight drift + subtle cursor/touch response
+      var t = reduceMotion ? 0 : state.time;
+      var targetLx = -0.52 + Math.sin(t * 0.32) * 0.16;
+      var targetLy = 0.62 + Math.cos(t * 0.24) * 0.10;
+      if (activeBrush && w > 0 && h > 0) {
+        var nx = (mx / w - 0.5) * 2;
+        var ny = (0.5 - my / h) * 2;
+        targetLx = Math.max(-0.85, Math.min(0.85, -0.35 + nx * 0.55));
+        targetLy = Math.max(0.18, Math.min(0.88, 0.56 + ny * 0.34));
+      }
+      lightX += (targetLx - lightX) * 0.06;
+      lightY += (targetLy - lightY) * 0.06;
+
+      var speed = Math.hypot(mvx, mvy);
+      if (state.pointer.down && speed > 1.8) {
+        sound.mossBrush(speed, state.pointer.shift);
+      }
+
       var isPaintFrame = (state.pointer.down || state.pointer.tapFrames > 0) && !state.pointer.shift;
       if (state.pointer.tapFrames > 0) state.pointer.tapFrames--;
 
@@ -739,6 +977,7 @@
         gl.uniform1i(dispLoc.uText, 1);
 
         gl.uniform2f(dispLoc.uRes, cw, ch);
+        gl.uniform2f(dispLoc.uLight, lightX, lightY);
         gl.uniform1f(dispLoc.uAspect, w / Math.max(1, h));
         gl.uniform1f(dispLoc.uNight, night ? 1 : 0);
 
@@ -755,6 +994,7 @@
       var stemColor = night ? 'rgba(170,186,112,0.52)' : 'rgba(116,78,34,0.58)';
       var shadowColor = night ? 'rgba(0,0,0,0.38)' : 'rgba(18,28,12,0.22)';
       var capColor = night ? '#ebd074' : '#c68a2c';
+      var shDx = -lightX * 2.4, shDy = lightY * 2.4;
       ctx.lineWidth = 0.85;
       ctx.lineCap = 'round';
 
@@ -771,8 +1011,8 @@
 
         ctx.strokeStyle = shadowColor;
         ctx.beginPath();
-        ctx.moveTo(sx + 1.2, sy + 1.4);
-        ctx.quadraticCurveTo(ctrlX + 2.0, ctrlY + 2.2, tipX + 2.6, tipY + 2.8);
+        ctx.moveTo(sx + shDx * 0.6, sy + shDy * 0.6);
+        ctx.quadraticCurveTo(ctrlX + shDx, ctrlY + shDy, tipX + shDx * 1.3, tipY + shDy * 1.3);
         ctx.stroke();
 
         ctx.strokeStyle = stemColor;
@@ -790,15 +1030,41 @@
       }
 
       if (spores.length) {
-        ctx.fillStyle = night ? '#dfc06a' : '#65853b';
         for (var k = 0; k < spores.length; k++) {
           var sp = spores[k];
-          ctx.globalAlpha = sp.life * 0.72;
+          ctx.fillStyle = sp.mist
+            ? (night ? '#9ad8b0' : '#4f7a44')
+            : (night ? '#dfc06a' : '#65853b');
+          ctx.globalAlpha = sp.life * (sp.mist ? 0.5 : 0.72);
           ctx.beginPath();
           ctx.arc(sp.x * w, sp.y * h, 1.6 * sp.life + 0.5, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = 1;
+      }
+
+      // Bioluminescent drifting fireflies around overgrown letters in Night mode
+      if (night && fireflies.length && !reduceMotion) {
+        for (var f = 0; f < fireflies.length; f++) {
+          var ff = fireflies[f];
+          var glow = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * ff.pulse + ff.phase));
+          var fx = (ff.ax + Math.sin(t * ff.sx + ff.phase) * ff.rx) * w;
+          var fy = (ff.ay + Math.cos(t * ff.sy + ff.phase * 1.3) * ff.ry) * h;
+          var gr = 10 + glow * 7;
+          var grad = ctx.createRadialGradient(fx, fy, 0, fx, fy, gr);
+          var rgb = ff.warm ? '248,224,132' : '178,242,134';
+          grad.addColorStop(0, 'rgba(' + rgb + ',' + (glow * 0.42) + ')');
+          grad.addColorStop(0.4, 'rgba(' + rgb + ',' + (glow * 0.14) + ')');
+          grad.addColorStop(1, 'rgba(' + rgb + ',0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(fx, fy, gr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = ff.warm ? 'rgba(255,246,195,' + (glow * 0.92) + ')' : 'rgba(220,255,180,' + (glow * 0.9) + ')';
+          ctx.beginPath();
+          ctx.arc(fx, fy, 1.15 + glow * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -818,8 +1084,10 @@
     var ty = new Float32Array(MAX);
     var bound = new Uint8Array(MAX);
     var sz = new Float32Array(MAX);
+    var splashes = [];
 
     function alloc() {
+      splashes.length = 0;
       for (var i = 0; i < MAX; i++) {
         px[i] = Math.random();
         py[i] = Math.random();
@@ -868,7 +1136,10 @@
       }
     }
 
-    function onMaskChange(added, removed, isDelete) {
+    function onMaskChange(added, removed, isDelete, fromTyping) {
+      if (fromTyping && (added.length || removed.length || state.lastChar === ' ' || state.lastChar === '\n')) {
+        sound.inkKey(isDelete);
+      }
       if (isDelete) {
         for (var i = 0; i < MAX; i++) {
           var gx = Math.max(0, Math.min(simW - 1, (px[i] * simW) | 0));
@@ -880,9 +1151,53 @@
         }
       }
       assignTargets(false);
+      // Keystroke birth: ink splatter pop around newly typed glyph, or gentle breeze on Space/Enter
+      if (fromTyping && !isDelete) {
+        if (added.length) {
+          var sx = 0, sy = 0;
+          var sampleStep = Math.max(1, (added.length / 120) | 0);
+          var count = 0;
+          for (var a = 0; a < added.length; a += sampleStep) {
+            var ai = added[a];
+            sx += (ai % simW) / simW;
+            sy += ((ai / simW) | 0) / simH;
+            count++;
+          }
+          var cx = sx / Math.max(1, count);
+          var cy = sy / Math.max(1, count);
+          for (var p = 0; p < MAX; p++) {
+            var dtx = tx[p] - cx, dty = ty[p] - cy;
+            if (dtx * dtx + dty * dty < 0.014) {
+              var ang = Math.random() * Math.PI * 2;
+              var sp = 0.006 + Math.random() * 0.018;
+              px[p] = cx + Math.cos(ang) * 0.012;
+              py[p] = cy + Math.sin(ang) * 0.012;
+              vx[p] = Math.cos(ang) * sp;
+              vy[p] = Math.sin(ang) * sp;
+            }
+          }
+          for (var s = 0; s < 10; s++) {
+            var sa = Math.random() * Math.PI * 2;
+            var sd = 0.004 + Math.random() * 0.014;
+            if (splashes.length > 60) splashes.shift();
+            splashes.push({
+              x: cx, y: cy,
+              vx: Math.cos(sa) * sd, vy: Math.sin(sa) * sd,
+              r: 1.0 + Math.random() * 2.2,
+              life: 1
+            });
+          }
+        } else if (state.lastChar === ' ' || state.lastChar === '\n') {
+          for (var b = 0; b < MAX; b++) {
+            vx[b] += 0.004 + Math.random() * 0.004;
+            vy[b] += (Math.random() - 0.5) * 0.003;
+          }
+        }
+      }
     }
 
     function reset() {
+      splashes.length = 0;
       assignTargets(false);
       for (var i = 0; i < MAX; i++) {
         var ang = Math.random() * Math.PI * 2;
@@ -900,6 +1215,10 @@
       var activeWind = state.pointer.inside || state.pointer.down;
       var windR2 = state.pointer.down ? 0.045 : 0.022;
       var spring = reduceMotion ? 0.14 : 0.075;
+
+      if (activeWind) {
+        sound.inkSwoosh(Math.hypot(state.pointer.vx, state.pointer.vy));
+      }
 
       for (var i = 0; i < MAX; i++) {
         if (bound[i]) {
@@ -927,6 +1246,16 @@
         px[i] += vx[i];
         py[i] += vy[i];
       }
+
+      for (var s = splashes.length - 1; s >= 0; s--) {
+        var sp = splashes[s];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vx *= 0.84;
+        sp.vy *= 0.84;
+        sp.life -= 0.022;
+        if (sp.life <= 0) splashes.splice(s, 1);
+      }
     }
 
     function render() {
@@ -953,6 +1282,17 @@
       }
       ctx.lineWidth = 1.25;
       ctx.stroke();
+
+      if (splashes.length) {
+        for (var k = 0; k < splashes.length; k++) {
+          var sp = splashes[k];
+          ctx.globalAlpha = sp.life * 0.72;
+          ctx.beginPath();
+          ctx.arc(sp.x * w, sp.y * h, sp.r * (0.5 + sp.life * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
     }
 
     return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, step: step, render: render };
@@ -965,61 +1305,18 @@
     var balls = [];
     var ripples = [];
     var spawnTick = 0;
-    var ac = null;
-    var lastChimeAt = 0;
-    var SCALE = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77];
 
-    function unlockAudio() {
-      if (ac) {
-        if (ac.state === 'suspended') ac.resume().catch(function () {});
-        return;
-      }
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) ac = new AC();
-    }
+    function unlockAudio() { sound.unlock(); }
+    function playChime(xNorm, energy) { sound.chimeNote(xNorm, energy, false); }
 
-    function playChime(xNorm, energy) {
-      if (!ac || ac.state !== 'running') return;
-      var now = ac.currentTime;
-      if (now - lastChimeAt < 0.032) return;
-      lastChimeAt = now;
-
-      var idx = Math.max(0, Math.min(SCALE.length - 1, Math.floor(xNorm * SCALE.length)));
-      var freq = SCALE[idx];
-      var vol = Math.min(0.11, 0.02 + energy * 0.09);
-
-      var osc = ac.createOscillator();
-      var over = ac.createOscillator();
-      var g = ac.createGain();
-      var g2 = ac.createGain();
-
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      over.type = 'triangle';
-      over.frequency.setValueAtTime(freq * 2.756, now);
-
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(vol, now + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
-
-      g2.gain.setValueAtTime(0.0001, now);
-      g2.gain.exponentialRampToValueAtTime(vol * 0.25, now + 0.006);
-      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-
-      osc.connect(g).connect(ac.destination);
-      over.connect(g2).connect(ac.destination);
-      osc.start(now); over.start(now);
-      osc.stop(now + 0.58); over.stop(now + 0.16);
-    }
-
-    function spawnBall(xNorm, yNorm) {
+    function spawnBall(xNorm, yNorm, forceBrass) {
       if (balls.length >= 44) balls.shift();
       balls.push({
         x: xNorm != null ? xNorm : 0.16 + Math.random() * 0.68,
         y: yNorm != null ? yNorm : 0.04,
         vx: (Math.random() - 0.5) * 0.0022,
         vy: 0.001 + Math.random() * 0.0015,
-        brass: Math.random() < 0.6,
+        brass: forceBrass != null ? !!forceBrass : Math.random() < 0.6,
         trail: []
       });
     }
@@ -1030,13 +1327,38 @@
       ripples.length = 0;
       for (var i = 0; i < 10; i++) spawnBall(0.2 + i * 0.065, 0.06 + Math.random() * 0.12);
     }
-    function onMaskChange() {}
+
+    function onMaskChange(added, removed, isDelete, fromTyping) {
+      if (!fromTyping) return;
+      sound.unlock();
+      if (isDelete) {
+        sound.chimeNote(0, 0.32, true);
+        return;
+      }
+      var code = state.lastChar ? state.lastChar.charCodeAt(0) : state.text.length;
+      sound.chimeNote(code, 0.72, true);
+      if (added.length) {
+        var sx = 0, minY = 1, count = 0;
+        var sampleStep = Math.max(1, (added.length / 100) | 0);
+        for (var i = 0; i < added.length; i += sampleStep) {
+          var idx = added[i];
+          var gx = (idx % simW) / simW;
+          var gy = ((idx / simW) | 0) / simH;
+          sx += gx;
+          if (gy < minY) minY = gy;
+          count++;
+        }
+        var cx = sx / Math.max(1, count);
+        spawnBall(cx, Math.max(0.04, minY - 0.09), true);
+        ripples.push({ x: cx, y: minY, r: 0, maxR: 0.09, life: 1, brass: true });
+      }
+    }
 
     function step() {
       spawnTick++;
       if (!reduceMotion && spawnTick % 16 === 0 && balls.length < 32) spawnBall();
       if (state.pointer.down && spawnTick % 5 === 0) {
-        unlockAudio();
+        sound.unlock();
         spawnBall(state.pointer.x / Math.max(1, state.w), state.pointer.y / Math.max(1, state.h));
       }
 
@@ -1209,7 +1531,7 @@
     });
     hintEl.textContent = HINTS[next];
     resetBtn.textContent = next === 'moss' ? 'Regrow' : next === 'ink' ? 'Shatter' : 'Clear';
-    if (next === 'chime') chime.unlockAudio();
+    if (changed) sound.unlock();
     if (!changed) return;
     if (next === 'ink') ink.onMaskChange([], [], false);
     if (next === 'moss') {
@@ -1258,14 +1580,16 @@
 
   typebox.addEventListener('input', function () {
     markPlaying();
+    sound.unlock();
     var cleaned = typebox.value.toUpperCase().slice(0, 42);
     if (cleaned !== typebox.value) typebox.value = cleaned;
+    state.lastChar = cleaned.length > state.text.length ? cleaned.charAt(cleaned.length - 1) : '';
     state.text = cleaned;
     rebuildMask(true);
-    if (state.mode === 'chime') chime.unlockAudio();
   });
 
   window.addEventListener('keydown', function (e) {
+    sound.unlock();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.activeElement === typebox) return;
     if (e.key === 'Backspace' || e.key === 'Enter' || e.key.length === 1) {
@@ -1286,6 +1610,7 @@
   // Keep mobile keyboard open once it is already visible, without blocking first-tap activation
   canvas.addEventListener('touchstart', function (e) {
     lastWasTouch = true;
+    sound.unlock();
     if (document.activeElement === typebox && state.kb > 0) e.preventDefault();
   }, { passive: false });
   canvas.addEventListener('mousedown', function (e) {
@@ -1294,6 +1619,7 @@
 
   canvas.addEventListener('pointerdown', function (e) {
     lastWasTouch = e.pointerType === 'touch';
+    sound.unlock();
     if (document.activeElement === typebox && (!lastWasTouch || state.kb > 0)) e.preventDefault();
     if (!lastWasTouch) {
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
@@ -1307,7 +1633,6 @@
     state.pointer.shift = !!e.shiftKey;
     markPlaying();
     if (!lastWasTouch && document.activeElement !== typebox) focusTypebox(false);
-    if (state.mode === 'chime') chime.unlockAudio();
   });
   // Let clean taps go straight to click (opens keyboard in 1 tap on iOS & Android);
   // only fall back to touchend when user dragged so click won't fire.
