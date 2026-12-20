@@ -799,6 +799,7 @@
         leafA: Math.random() * Math.PI * 2,
         twoLeaves: Math.random() < 0.68,
         age: 0.08,
+        hold: autoBloom ? 99999 : (260 + Math.random() * 140),
         alpha: 1,
         fading: false,
         auto: !!autoBloom,
@@ -996,9 +997,9 @@
       '    float txtUL = texture(uText, vUv + vec2(-px.x * 1.8, px.y * 1.8)).a;\n' +
       '    float txtDR = texture(uText, vUv + vec2(px.x * 1.8, -px.y * 1.8)).a;\n' +
       '    vec3 inkDay = (vec3(0.145, 0.162, 0.148) + (grainMed - 0.5) * 0.065 + (grainFine - 0.5) * 0.03) * (1.0 - damp * 0.25);\n' +
-      '    vec3 inkNight = vec3(0.865, 0.842, 0.785) - (grainMed - 0.5) * 0.065 - (grainFine - 0.5) * 0.028;\n' +
+      '    vec3 inkNight = vec3(0.845, 0.825, 0.775) - (grainMed - 0.5) * 0.045 - (grainFine - 0.5) * 0.022;\n' +
       '    baseCol = mix(ground, mix(inkDay, inkNight, uNight), txt);\n' +
-      '    baseCol -= clamp(txt - txtUL, 0.0, 1.0) * mix(0.11, 0.16, uNight);\n' +
+      '    baseCol -= clamp(txt - txtUL, 0.0, 1.0) * mix(0.11, 0.09, uNight);\n' +
       '    baseCol += clamp(txt - txtDR, 0.0, 1.0) * mix(0.05, 0.07, uNight);\n' +
       '    baseCol += vec3(0.14, 0.05, 0.01) * cFire * txt * (0.4 + 0.6 * grainMed);\n' +
       '  }\n' +
@@ -1007,7 +1008,7 @@
       '  float sh = texture(uSim, vUv + sunUV * 0.0045).g * 0.45 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0110).g * 0.35 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0195).g * 0.20;\n' +
-      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.42, 0.56, uNight));\n' +
+      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.42, 0.14, uNight));\n' +
       '  // 4. Macro Botanical Moss (early-out skips cellular geometry on ~85% empty screen pixels!)\n' +
       '  float cov = 0.0, rosette = 0.0, pillow = 0.0, hC = 0.0;\n' +
       '  if(thick > 0.012){\n' +
@@ -1033,12 +1034,12 @@
       '    float wrap = clamp((dot(N, L) + 0.52) / 1.52, 0.0, 1.0);\n' +
       '    float ao = clamp(0.18 + 0.82 * pillow * (0.35 + 0.65 * rosette), 0.0, 1.0);\n' +
       '    float species = grainMed;\n' +
-      '    vec3 cPeat = mix(vec3(0.145, 0.105, 0.048), vec3(0.045, 0.042, 0.025), uNight);\n' +
-      '    vec3 cDeep = mix(vec3(0.048, 0.112, 0.042), vec3(0.018, 0.058, 0.040), uNight);\n' +
-      '    vec3 cMid = mix(mix(vec3(0.155, 0.305, 0.088), vec3(0.245, 0.365, 0.102), species), mix(vec3(0.075, 0.215, 0.142), vec3(0.125, 0.265, 0.155), species), uNight);\n' +
-      '    vec3 cCrown = mix(mix(vec3(0.425, 0.575, 0.165), vec3(0.545, 0.655, 0.205), species), vec3(0.245, 0.445, 0.275), uNight);\n' +
-      '    vec3 cYoung = mix(vec3(0.645, 0.745, 0.245), vec3(0.385, 0.565, 0.315), uNight);\n' +
-      '    vec3 cTip = mix(vec3(0.795, 0.835, 0.425), vec3(0.785, 0.725, 0.435), uNight);\n' +
+      '    vec3 cPeat = mix(vec3(0.145, 0.105, 0.048), vec3(0.28, 0.38, 0.32), uNight);\n' +
+      '    vec3 cDeep = mix(vec3(0.048, 0.112, 0.042), vec3(0.32, 0.46, 0.37), uNight);\n' +
+      '    vec3 cMid = mix(mix(vec3(0.155, 0.305, 0.088), vec3(0.245, 0.365, 0.102), species), mix(vec3(0.42, 0.58, 0.45), vec3(0.49, 0.63, 0.47), species), uNight);\n' +
+      '    vec3 cCrown = mix(mix(vec3(0.425, 0.575, 0.165), vec3(0.545, 0.655, 0.205), species), vec3(0.62, 0.75, 0.58), uNight);\n' +
+      '    vec3 cYoung = mix(vec3(0.645, 0.745, 0.245), vec3(0.73, 0.82, 0.66), uNight);\n' +
+      '    vec3 cTip = mix(vec3(0.795, 0.835, 0.425), vec3(0.88, 0.90, 0.78), uNight);\n' +
       '    vec3 creviceCol = mix(cPeat, cDeep, smoothstep(0.15, 0.55, species));\n' +
       '    float lush = clamp(wrap * ao * (0.68 + 0.48 * thick + cBloom * 0.25), 0.0, 1.0);\n' +
       '    vec3 mossCol = mix(creviceCol, cMid, smoothstep(0.04, 0.44, lush));\n' +
@@ -1051,11 +1052,11 @@
       '    mossCol = mix(mossCol, vec3(0.62, 0.42, 0.14) * (0.5 + 0.65 * wrap), cFire * 0.68);\n' +
       '    mossCol *= (1.0 + cBeat * 0.28);\n' +
       '    float lichen = smoothstep(0.76, 0.88, vnoise(p * 44.0 + 19.3)) * smoothstep(0.42, 0.78, thick) * (0.5 + 0.5 * diff);\n' +
-      '    mossCol = mix(mossCol, mix(vec3(0.71, 0.75, 0.63), vec3(0.48, 0.56, 0.50), uNight), lichen * 0.55);\n' +
+      '    mossCol = mix(mossCol, mix(vec3(0.71, 0.75, 0.63), vec3(0.74, 0.80, 0.72), uNight), lichen * 0.55);\n' +
       '    float dew = pow(clamp(dot(N, H), 0.0, 1.0), 34.0) * smoothstep(0.60, 0.95, rosette) * (0.35 + 0.65 * damp + cRain * 0.65);\n' +
-      '    mossCol += mix(vec3(0.88, 0.90, 0.72), vec3(0.95, 0.90, 0.65), uNight) * dew * (0.68 + cRain * 0.55 + cBeat * 0.35);\n' +
-      '    mossCol *= (0.52 + 0.48 * smoothstep(0.0, 0.36, cov));\n' +
-      '    baseCol = mix(baseCol, mossCol, cov);\n' +
+      '    mossCol += mix(vec3(0.88, 0.90, 0.72), vec3(0.95, 0.92, 0.76), uNight) * dew * (0.68 + cRain * 0.55 + cBeat * 0.35);\n' +
+      '    mossCol *= mix(0.52 + 0.48 * smoothstep(0.0, 0.36, cov), 0.86 + 0.14 * smoothstep(0.0, 0.36, cov), uNight);\n' +
+      '    baseCol = mix(baseCol, mossCol, cov * mix(1.0, 0.78, uNight * txt));\n' +
       '  }\n' +
       '  o = vec4(clamp(baseCol, 0.0, 1.0), 1.0);\n' +
       '}';
@@ -1493,9 +1494,14 @@
 
       for (var fl = flowers.length - 1; fl >= 0; fl--) {
         var bw = flowers[fl];
-        if (bw.age < 1) bw.age = Math.min(1, bw.age + (reduceMotion ? 0.35 : 0.068) * quietScale);
+        if (bw.age < 1) {
+          bw.age = Math.min(1, bw.age + (reduceMotion ? 0.35 : 0.068) * quietScale);
+        } else if (!bw.fading && bw.hold > 0) {
+          bw.hold -= 1;
+          if (bw.hold <= 0) bw.fading = true;
+        }
         if (bw.fading) {
-          bw.alpha -= 0.025;
+          bw.alpha -= 0.0045;
           if (bw.alpha <= 0) { flowers.splice(fl, 1); continue; }
         }
         var fx = bw.x * w, fy = bw.y * h;
@@ -1591,9 +1597,9 @@
       }
 
       var t = reduceMotion ? 0 : state.time * (1 - world.quiet * 0.55);
-      var stemColor = night ? 'rgba(170,186,112,0.52)' : 'rgba(116,78,34,0.58)';
-      var shadowColor = night ? 'rgba(0,0,0,0.38)' : 'rgba(18,28,12,0.22)';
-      var capColor = night ? '#ebd074' : '#c68a2c';
+      var stemColor = night ? 'rgba(166,192,160,0.44)' : 'rgba(116,78,34,0.58)';
+      var shadowColor = night ? 'rgba(0,0,0,0.22)' : 'rgba(18,28,12,0.22)';
+      var capColor = night ? '#cfc49b' : '#c68a2c';
       var shDx = -lightX * 2.4, shDy = lightY * 2.4;
       ctx.lineWidth = 0.85;
       ctx.lineCap = 'round';
@@ -1631,11 +1637,11 @@
 
       // Pressed botanical wildflowers bloomed by screen tracing or BLOOM poems
       if (flowers.length) {
-        var leafCol = night ? '#44654a' : '#5e7a42';
+        var leafCol = night ? '#527858' : '#5e7a42';
         for (var fl = 0; fl < flowers.length; fl++) {
           var bw = flowers[fl];
           var open = 1 - Math.pow(1 - bw.age, 3);
-          var r = bw.r * (0.25 + 0.75 * open);
+          var r = bw.r * (0.25 + 0.75 * open) * (0.86 + 0.14 * bw.alpha);
           if (r < 0.8) continue;
           var fx = bw.x * w, fy = bw.y * h;
           var spec = FLOWER_PALETTES[bw.species];
