@@ -9,6 +9,7 @@
   var ctx = canvas.getContext('2d', { alpha: true });
   var glstage = document.getElementById('glstage');
   var typebox = document.getElementById('typebox');
+  var writeBtn = document.getElementById('writeBtn');
   var nextBtn = document.getElementById('nextBtn');
   var nightBtn = document.getElementById('nightBtn');
   var resetBtn = document.getElementById('resetBtn');
@@ -38,9 +39,9 @@
   };
 
   var HINTS = {
-    moss: 'Watch it write · Drag to bloom flowers · Type your own · Share URL to send a poem',
-    ink: 'Watch it write · Sweep for wind · Type your own · Share URL to send a poem',
-    chime: 'Watch it sing · Click for marbles · Type your own · Share URL to send a poem'
+    moss: 'Watch it write · Drag to bloom flowers · Tap Write to compose',
+    ink: 'Watch it write · Sweep for wind · Tap Write to compose',
+    chime: 'Watch it sing · Tap for marbles · Tap Write to compose'
   };
 
   function markPlaying() {
@@ -2381,9 +2382,19 @@
     try { typebox.setSelectionRange(end, end); } catch (e) {}
   }
 
-  typebox.addEventListener('focus', syncKeyboardOffset);
+  function syncWriteBtn(writing) {
+    if (!writeBtn) return;
+    writeBtn.classList.toggle('active', !!writing);
+    writeBtn.setAttribute('aria-pressed', String(!!writing));
+  }
+
+  typebox.addEventListener('focus', function () {
+    syncWriteBtn(true);
+    syncKeyboardOffset();
+  });
   typebox.addEventListener('blur', function () {
     if (suppressBlur) return;
+    syncWriteBtn(false);
     state.kb = 0;
     document.documentElement.style.setProperty('--kb', '0px');
     if (simW > 0 && simH > 0) {
@@ -2595,10 +2606,8 @@
 
   window.addEventListener('keydown', function (e) {
     sound.unlock();
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.activeElement === typebox) return;
-    if (e.key === 'Backspace' || e.key === 'Enter' || e.key.length === 1) {
-      focusTypebox(false);
+    if (e.key === 'Escape' && document.activeElement === typebox) {
+      typebox.blur();
     }
   });
 
@@ -2612,7 +2621,7 @@
     state.pointer.shift = !!e.shiftKey;
   }
 
-  // Keep mobile keyboard open once it is already visible, without blocking first-tap activation
+  // Keep mobile keyboard open only when the user explicitly opened Write; canvas touches never pop it up
   canvas.addEventListener('touchstart', function (e) {
     lastWasTouch = true;
     sound.unlock();
@@ -2638,18 +2647,6 @@
     state.pointer.shift = !!e.shiftKey;
     markPlaying();
     if (state.mode === 'moss') moss.onTrace(e.clientX, e.clientY, true);
-    if (!lastWasTouch && document.activeElement !== typebox) focusTypebox(false);
-  });
-  // Let clean taps go straight to click (opens keyboard in 1 tap on iOS & Android);
-  // only fall back to touchend when user dragged so click won't fire.
-  canvas.addEventListener('touchend', function () {
-    var moved = Math.hypot(state.pointer.x - downX, state.pointer.y - downY);
-    if (state.kb === 0 && moved > 12) focusTypebox(true);
-  });
-  canvas.addEventListener('click', function () {
-    if (document.activeElement !== typebox || (lastWasTouch && state.kb === 0)) {
-      focusTypebox(lastWasTouch && state.kb === 0);
-    }
   });
   canvas.addEventListener('pointermove', function (e) {
     state.pointer.inside = true;
@@ -2661,7 +2658,7 @@
   canvas.addEventListener('pointerleave', function () { state.pointer.inside = false; state.pointer.down = false; });
 
   // ---------- controls ----------
-  // Keep focus on #typebox when tapping pills so switching modes never dismisses the mobile keyboard
+  // Keep focus on #typebox when tapping pills so switching modes never dismisses an open keyboard
   function wirePill(btn, fn) {
     btn.addEventListener('pointerdown', function (e) { e.preventDefault(); });
     btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -2678,10 +2675,37 @@
       if (!poet.isActive() && state.text.trim()) syncShareHash(false);
     });
   });
-  if (nextBtn) {
-    wirePill(nextBtn, function () {
+
+  if (writeBtn) {
+    var wasWritingOnDown = false;
+    writeBtn.addEventListener('pointerdown', function () {
+      wasWritingOnDown = document.activeElement === typebox;
+    });
+    writeBtn.addEventListener('click', function () {
       sound.unlock();
       markPlaying();
+      if (wasWritingOnDown) {
+        typebox.blur();
+        return;
+      }
+      if (poet.isActive() || state.author) {
+        poet.stop();
+        state.text = '';
+        state.lastChar = '';
+        typebox.value = '';
+        rebuildMask(true);
+        world.onText('', false, '');
+        syncShareHash(true);
+      }
+      focusTypebox(false);
+    });
+  }
+
+  if (nextBtn) {
+    nextBtn.addEventListener('click', function () {
+      sound.unlock();
+      markPlaying();
+      if (document.activeElement === typebox) typebox.blur();
       poet.skip();
     });
   }
@@ -2727,7 +2751,6 @@
   } else {
     poet.startAnthology();
   }
-  if (!isSmall) focusTypebox(false);
 
   function loop() {
     state.time += 0.016;

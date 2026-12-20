@@ -51,7 +51,7 @@ body {
 #glstage { pointer-events: none; }
 #stage {
   touch-action: none;
-  cursor: text;
+  cursor: default;
 }
 
 .sr-input {
