@@ -1730,6 +1730,7 @@
     var tx = new Float32Array(MAX);
     var ty = new Float32Array(MAX);
     var bound = new Uint8Array(MAX);
+    var vis = new Float32Array(MAX);
     var sz = new Float32Array(MAX);
     var splashes = [];
     var maskPtsCount = 1;
@@ -1737,14 +1738,17 @@
     function alloc() {
       splashes.length = 0;
       for (var i = 0; i < MAX; i++) {
-        px[i] = Math.random();
-        py[i] = Math.random();
+        px[i] = 0.5;
+        py[i] = 0.5;
+        vx[i] = 0; vy[i] = 0;
+        bound[i] = 0;
+        vis[i] = 0;
         sz[i] = 0.72 + Math.random() * 0.68;
       }
       assignTargets(true);
     }
 
-    function assignTargets(snap, added) {
+    function assignTargets(snap, added, isDelete) {
       var pts = [];
       for (var y = 0; y < simH; y++) {
         var r = y * simW;
@@ -1757,24 +1761,33 @@
         for (var i = 0; i < MAX; i++) {
           if (bound[i]) {
             vx[i] += (Math.random() - 0.5) * 0.004;
-            vy[i] -= Math.random() * 0.004;
+            vy[i] -= 0.001 + Math.random() * 0.004;
           }
           bound[i] = 0;
         }
         return;
       }
 
+      var targetActive = Math.min(MAX, pts.length * 2);
+
       if (snap) {
-        var step = Math.max(1, pts.length / MAX);
+        var step = pts.length / Math.max(1, targetActive);
         for (var k = 0; k < MAX; k++) {
-          var pIdx = pts[Math.min(pts.length - 1, Math.floor(k * step))];
-          var nx = ((pIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
-          var ny = (((pIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
-          px[k] = nx + (Math.random() - 0.5) * 0.0025;
-          py[k] = ny + (Math.random() - 0.5) * 0.0025;
-          vx[k] = 0; vy[k] = 0;
-          tx[k] = nx; ty[k] = ny;
-          bound[k] = 1;
+          if (k < targetActive) {
+            var pIdx = pts[Math.min(pts.length - 1, Math.floor(k * step))];
+            var nx = ((pIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
+            var ny = (((pIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
+            px[k] = nx + (Math.random() - 0.5) * 0.002;
+            py[k] = ny + (Math.random() - 0.5) * 0.002;
+            vx[k] = 0; vy[k] = 0;
+            tx[k] = nx; ty[k] = ny;
+            bound[k] = 1;
+            vis[k] = 1;
+          } else {
+            bound[k] = 0;
+            vis[k] = 0;
+            vx[k] = 0; vy[k] = 0;
+          }
         }
         return;
       }
@@ -1788,72 +1801,66 @@
         } else {
           var gx = Math.max(0, Math.min(simW - 1, (tx[m] * simW) | 0));
           var gy = Math.max(0, Math.min(simH - 1, (ty[m] * simH) | 0));
-          if (mask[gy * simW + gx]) keptIdx.push(m);
-          else freeIdx.push(m);
+          if (mask[gy * simW + gx]) {
+            keptIdx.push(m);
+          } else {
+            // Release deleted-letter particles gently into fading mist instead of teleporting them
+            bound[m] = 0;
+            vx[m] += (Math.random() - 0.5) * 0.006;
+            vy[m] += (Math.random() - 0.5) * 0.004 - 0.002;
+            freeIdx.push(m);
+          }
         }
       }
 
-      // Gently route ink into newly typed pixels without disturbing existing letters
+      // If deleting characters (without adding new ones), let deleted ink dissolve quietly
+      if (isDelete && (!added || !added.length)) return;
+
+      // Route dormant free particles first into newly typed pixels; only borrow uniformly if full
       if (added && added.length) {
-        var desired = Math.min(MAX, Math.max(60, Math.round(MAX * (added.length / pts.length))));
+        var desired = Math.min(MAX, Math.max(24, Math.round(targetActive * (added.length / pts.length))));
         var pool = [];
+        // Prefer completely invisible dormant particles first
+        for (var fi = freeIdx.length - 1; fi >= 0 && pool.length < desired; fi--) {
+          if (vis[freeIdx[fi]] < 0.05) {
+            pool.push(freeIdx[fi]);
+            freeIdx.splice(fi, 1);
+          }
+        }
         while (pool.length < desired && freeIdx.length) pool.push(freeIdx.pop());
         if (pool.length < desired && keptIdx.length) {
           var need = desired - pool.length;
-          var stride = Math.max(1, Math.floor(keptIdx.length / need));
-          for (var b = 0; b < keptIdx.length && pool.length < desired; b += stride) {
-            pool.push(keptIdx[b]);
+          var fracStep = keptIdx.length / need;
+          var offset = Math.random() * fracStep;
+          for (var b = 0; b < need; b++) {
+            var pick = Math.min(keptIdx.length - 1, Math.floor(offset + b * fracStep));
+            pool.push(keptIdx[pick]);
           }
         }
         for (var a = 0; a < pool.length; a++) {
           var id = pool[a];
-          var aIdx = added[(a * added.length / pool.length) | 0];
+          var aIdx = added[Math.min(added.length - 1, Math.floor((a * added.length) / pool.length))];
           var ax = ((aIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
           var ay = (((aIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
-          px[id] = ax + (Math.random() - 0.5) * 0.003;
-          py[id] = ay + (Math.random() - 0.5) * 0.003;
+          px[id] = ax + (Math.random() - 0.5) * 0.0025;
+          py[id] = ay + (Math.random() - 0.5) * 0.0025;
           vx[id] = 0; vy[id] = 0;
           tx[id] = ax;
           ty[id] = ay;
           bound[id] = 1;
-        }
-      }
-
-      // Quietly reassign any leftover freed particles onto the remaining poem
-      if (freeIdx.length) {
-        for (var f = 0; f < freeIdx.length; f++) {
-          var fid = freeIdx[f];
-          var rIdx = pts[(Math.random() * pts.length) | 0];
-          var rx = ((rIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
-          var ry = (((rIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
-          if (!bound[fid]) {
-            px[fid] = rx + (Math.random() - 0.5) * 0.003;
-            py[fid] = ry + (Math.random() - 0.5) * 0.003;
-            vx[fid] = 0; vy[fid] = 0;
-          }
-          tx[fid] = rx;
-          ty[fid] = ry;
-          bound[fid] = 1;
+          vis[id] = Math.max(vis[id], 0.35);
         }
       }
     }
+
+    function snap() { assignTargets(true, null, false); }
 
     function onMaskChange(added, removed, isDelete, fromTyping) {
       if (fromTyping && (added.length || removed.length)) {
         sound.inkKey(isDelete);
       }
-      if (isDelete) {
-        for (var i = 0; i < MAX; i++) {
-          var gx = Math.max(0, Math.min(simW - 1, (px[i] * simW) | 0));
-          var gy = Math.max(0, Math.min(simH - 1, (py[i] * simH) | 0));
-          if (!mask[gy * simW + gx]) {
-            vx[i] += (Math.random() - 0.5) * 0.008;
-            vy[i] += (Math.random() - 0.5) * 0.006 - 0.002;
-          }
-        }
-      }
-      assignTargets(false, added);
-      // Subtle calligraphy droplet settle near the newly written letter (zero chaotic explosion)
+      assignTargets(false, added, isDelete);
+      // Subtle calligraphy droplet settle near the newly written letter
       if (fromTyping && !isDelete && added.length) {
         var ai = added[(Math.random() * added.length) | 0];
         var cx = (ai % simW) / simW;
@@ -1874,8 +1881,9 @@
 
     function reset() {
       splashes.length = 0;
-      assignTargets(false, null);
+      assignTargets(true, null, false);
       for (var i = 0; i < MAX; i++) {
+        if (!bound[i]) continue;
         var ang = Math.random() * Math.PI * 2;
         var spd = 0.009 + Math.random() * 0.022;
         vx[i] += Math.cos(ang) * spd;
@@ -1886,6 +1894,7 @@
     function onImpulse(kind) {
       if (kind === 'shock') {
         for (var i = 0; i < MAX; i++) {
+          if (!bound[i]) continue;
           var dx = px[i] - 0.5, dy = py[i] - 0.5;
           var d = Math.hypot(dx, dy) + 0.01;
           var spd = 0.012 + Math.random() * 0.016;
@@ -1894,6 +1903,7 @@
         }
       } else if (kind === 'question') {
         for (var q = 0; q < MAX; q++) {
+          if (!bound[q]) continue;
           var qx = px[q] - 0.5, qy = py[q] - 0.5;
           vx[q] += -qy * 0.010;
           vy[q] += qx * 0.010 - 0.003;
@@ -1923,11 +1933,14 @@
 
       for (var i = 0; i < MAX; i++) {
         if (bound[i]) {
+          if (vis[i] < 1) vis[i] = Math.min(1, vis[i] + 0.18);
           var offY = world.float > 0.05 ? Math.sin(state.time * 1.6 + tx[i] * 6.0) * 0.012 * world.float : 0;
           vx[i] += (tx[i] - px[i]) * spring;
           vy[i] += (ty[i] + offY - py[i]) * spring;
         } else {
-          vy[i] -= 0.00003 + world.float * 0.00010;
+          if (vis[i] <= 0.01) continue;
+          vis[i] = Math.max(0, vis[i] - 0.045);
+          vy[i] -= 0.00005 + world.float * 0.00010;
         }
 
         if (gustX > 0.00003) {
@@ -1997,6 +2010,8 @@
       var sizeScale = Math.max(1.6, cell * 0.58 * densityBoost);
       ctx.beginPath();
       for (var i = 0; i < MAX; i++) {
+        var v = vis[i];
+        if (v < 0.03) continue;
         var x = px[i] * w, y = py[i] * h;
         var spx = vx[i] * w, spy = vy[i] * h;
         var speed2 = spx * spx + spy * spy;
@@ -2004,7 +2019,7 @@
           ctx.moveTo(x, y);
           ctx.lineTo(x - spx * 2.1, y - spy * 2.1);
         } else {
-          var s = sz[i] * sizeScale;
+          var s = sz[i] * sizeScale * v;
           ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
         }
       }
@@ -2023,7 +2038,7 @@
       }
     }
 
-    return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, onImpulse: onImpulse, step: step, render: render };
+    return { alloc: alloc, reset: reset, snap: snap, onMaskChange: onMaskChange, onImpulse: onImpulse, step: step, render: render };
   })();
 
   // =========================================================================
@@ -2240,7 +2255,7 @@
       state.kb = kb;
       if (state.w > 0 && state.h > 0 && simW > 0 && simH > 0) {
         rebuildMask(false);
-        if (state.mode === 'ink') ink.onMaskChange([], [], false);
+        if (state.mode === 'ink') ink.snap();
         if (state.mode === 'moss') {
           var allEdges = [];
           for (var i = 0, n = simW * simH; i < n; i++) if (edge[i]) allEdges.push(i);
@@ -2302,7 +2317,7 @@
     resetBtn.textContent = next === 'moss' ? 'Regrow' : next === 'ink' ? 'Shatter' : 'Clear';
     if (changed) sound.unlock();
     if (!changed) return;
-    if (next === 'ink') ink.onMaskChange([], [], false);
+    if (next === 'ink') ink.snap();
     if (next === 'moss') {
       var allEdges = [];
       for (var i = 0, n = simW * simH; i < n; i++) if (edge[i]) allEdges.push(i);
@@ -2342,7 +2357,7 @@
     document.documentElement.style.setProperty('--kb', '0px');
     if (simW > 0 && simH > 0) {
       rebuildMask(false);
-      if (state.mode === 'ink') ink.onMaskChange([], [], false);
+      if (state.mode === 'ink') ink.snap();
       if (state.mode === 'moss') moss.onMaskChange([], [], false);
     }
   });
