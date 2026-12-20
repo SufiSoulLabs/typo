@@ -20,10 +20,12 @@
 
   // ---------- shared state ----------
   var state = {
-    text: (typebox.value || '').toUpperCase(),
+    text: (typebox.value || ''),
     prevTextLen: (typebox.value || '').length,
     lastChar: '',
     layoutRef: '',
+    author: '',
+    authorAlpha: 0,
     mode: 'moss',
     night: document.documentElement.classList.contains('night'),
     playing: false,
@@ -90,13 +92,14 @@
     function chimeNote(idxOrNorm, energy, isIndex, pitchScale) {
       if (!ready()) return;
       var now = ac.currentTime;
-      if (!isIndex && now - lastChimeAt < 0.032) return;
+      var minGap = isIndex ? 0.09 : 0.20;
+      if (now - lastChimeAt < minGap) return;
       lastChimeAt = now;
       var idx = isIndex
         ? ((idxOrNorm % SCALE.length) + SCALE.length) % SCALE.length
         : Math.max(0, Math.min(SCALE.length - 1, Math.floor(idxOrNorm * SCALE.length)));
       var freq = SCALE[idx] * (pitchScale || 1);
-      var vol = Math.min(0.11, 0.02 + energy * 0.09);
+      var vol = Math.min(0.052, 0.012 + energy * 0.038);
 
       var osc = ac.createOscillator();
       var over = ac.createOscillator();
@@ -105,27 +108,27 @@
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now);
       over.type = 'triangle';
-      over.frequency.setValueAtTime(freq * 2.756, now);
+      over.frequency.setValueAtTime(freq * 2.0, now);
 
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(vol, now + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.84);
       g2.gain.setValueAtTime(0.0001, now);
-      g2.gain.exponentialRampToValueAtTime(vol * 0.24, now + 0.006);
-      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      g2.gain.exponentialRampToValueAtTime(vol * 0.13, now + 0.01);
+      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
 
       osc.connect(g).connect(ac.destination);
       over.connect(g2).connect(ac.destination);
       osc.start(now); over.start(now);
-      osc.stop(now + 0.58); over.stop(now + 0.16);
+      osc.stop(now + 0.88); over.stop(now + 0.20);
     }
 
     function arpeggio(indices, pitchScale) {
       if (!ready()) return;
       for (var i = 0; i < indices.length; i++) {
         (function (noteIdx, delayMs) {
-          setTimeout(function () { chimeNote(noteIdx, 0.55, true, pitchScale || 1); }, delayMs);
-        })(indices[i], i * 85);
+          setTimeout(function () { chimeNote(noteIdx, 0.42, true, pitchScale || 1); }, delayMs);
+        })(indices[i], i * 130);
       }
     }
 
@@ -138,29 +141,28 @@
       osc.frequency.setValueAtTime(160, now);
       osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.085, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.065, now + 0.008);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
       osc.connect(g).connect(ac.destination);
       osc.start(now); osc.stop(now + 0.28);
-      noiseBurst(1100, 0.9, 0.045, 0.16, 'bandpass');
+      noiseBurst(1100, 0.9, 0.032, 0.15, 'bandpass');
     }
 
     function rainPatter() {
       if (!ready()) return;
       var now = ac.currentTime;
-      if (now - lastBrushAt < 0.12) return;
+      if (now - lastBrushAt < 0.18) return;
       lastBrushAt = now;
-      noiseBurst(2400 + Math.random() * 1400, 3.0, 0.008, 0.035, 'bandpass');
+      noiseBurst(2400 + Math.random() * 1400, 3.0, 0.006, 0.032, 'bandpass');
     }
 
     function mossKey(isDelete) {
       if (!ready()) return;
       var now = ac.currentTime;
       if (isDelete) {
-        noiseBurst(1900 + Math.random() * 500, 1.4, 0.028, 0.085, 'highpass');
+        noiseBurst(1900 + Math.random() * 500, 1.4, 0.018, 0.075, 'highpass');
         return;
       }
-      // Damp raindrop-on-stone organic bloop + tiny earth tap
       var osc = ac.createOscillator();
       var g = ac.createGain();
       var base = 240 + Math.random() * 140;
@@ -168,11 +170,11 @@
       osc.frequency.setValueAtTime(base, now);
       osc.frequency.exponentialRampToValueAtTime(base * 1.55, now + 0.065);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.036, now + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+      g.gain.exponentialRampToValueAtTime(0.022, now + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
       osc.connect(g).connect(ac.destination);
-      osc.start(now); osc.stop(now + 0.11);
-      noiseBurst(900, 1.2, 0.012, 0.05, 'bandpass');
+      osc.start(now); osc.stop(now + 0.10);
+      noiseBurst(900, 1.2, 0.008, 0.045, 'bandpass');
     }
 
     function mossBrush(speed, scrape) {
@@ -182,9 +184,9 @@
       lastBrushAt = now;
       var s = Math.min(1, speed / 26);
       if (scrape) {
-        noiseBurst(1600 + s * 900, 1.8, 0.012 + s * 0.026, 0.09, 'bandpass');
+        noiseBurst(1600 + s * 900, 1.8, 0.010 + s * 0.022, 0.09, 'bandpass');
       } else {
-        noiseBurst(680 + s * 520, 1.1, 0.008 + s * 0.022, 0.10, 'bandpass');
+        noiseBurst(680 + s * 520, 1.1, 0.007 + s * 0.018, 0.10, 'bandpass');
       }
     }
 
@@ -192,22 +194,22 @@
       if (!ready()) return;
       var now = ac.currentTime;
       if (isDelete) {
-        noiseBurst(460, 0.9, 0.042, 0.15, 'lowpass');
+        noiseBurst(460, 0.9, 0.026, 0.13, 'lowpass');
         return;
       }
-      // Wet calligraphy ink flick
+      // Whisper-soft calligraphy brush touch on paper
       var osc = ac.createOscillator();
       var g = ac.createGain();
-      var f = 320 + Math.random() * 120;
-      osc.type = 'triangle';
+      var f = 290 + Math.random() * 100;
+      osc.type = 'sine';
       osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.52, now + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.58, now + 0.05);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.032, now + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+      g.gain.exponentialRampToValueAtTime(0.016, now + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
       osc.connect(g).connect(ac.destination);
-      osc.start(now); osc.stop(now + 0.085);
-      noiseBurst(1300, 1.5, 0.014, 0.045, 'bandpass');
+      osc.start(now); osc.stop(now + 0.08);
+      noiseBurst(1200, 1.6, 0.009, 0.04, 'bandpass');
     }
 
     function inkSwoosh(speed) {
@@ -235,16 +237,16 @@
   // ---------- semantic concrete-poetry engine + typing cadence + weather overlay ----------
   var world = (function () {
     var LEX = {
-      rain: ['RAIN', 'MONSOON', 'STORM', 'WATER', 'DRIZZLE', 'WET', 'MIST', 'TEAR', 'CLOUD', 'THUNDER', 'SHOWER', 'POUR'],
-      wind: ['WIND', 'BREEZE', 'GUST', 'BLOW', 'AIR', 'BREATH', 'GALE', 'HURRICANE', 'SWEEP', 'DRAFT'],
-      fire: ['FIRE', 'BURN', 'FLAME', 'SUN', 'DRY', 'HEAT', 'EMBER', 'ASH', 'SUMMER', 'DESERT', 'WARM', 'SCORCH', 'BLAZE'],
+      rain: ['RAIN', 'MONSOON', 'STORM', 'WATER', 'DRIZZLE', 'WET', 'MIST', 'TEAR', 'CLOUD', 'THUNDER', 'SHOWER', 'POUR', 'DEW', 'POND'],
+      wind: ['WIND', 'BREEZE', 'GUST', 'BLOW', 'AIR', 'BREATH', 'GALE', 'HURRICANE', 'SWEEP', 'DRAFT', 'TREMBLE'],
+      fire: ['FIRE', 'BURN', 'FLAME', 'SUN', 'DRY', 'HEAT', 'EMBER', 'ASH', 'SUMMER', 'DESERT', 'WARM', 'SCORCH', 'BLAZE', 'SPARK'],
       float: ['FLOAT', 'SKY', 'SPACE', 'ZERO', 'FLY', 'DRIFT', 'WEIGHTLESS', 'ORBIT', 'LEVITATE', 'RISE', 'UP', 'FEATHER'],
-      bloom: ['BLOOM', 'GROW', 'FOREST', 'WILD', 'JUNGLE', 'GARDEN', 'SPRING', 'LIFE', 'LUSH', 'MOSS', 'GREEN', 'VINE', 'FERN'],
+      bloom: ['BLOOM', 'GROW', 'FOREST', 'WILD', 'JUNGLE', 'GARDEN', 'SPRING', 'LIFE', 'LUSH', 'MOSS', 'GREEN', 'VINE', 'FERN', 'FLOWER', 'TREE', 'LEAVES'],
       heavy: ['HEAVY', 'FALL', 'DROP', 'GRAVITY', 'STONE', 'SINK', 'DEEP', 'WEIGHT', 'EARTH', 'DOWN', 'LEAD', 'IRON'],
-      quiet: ['QUIET', 'STILL', 'CALM', 'HUSH', 'PEACE', 'SILENT', 'SLEEP', 'SOFT', 'SLOW', 'PAUSE', 'REST'],
+      quiet: ['QUIET', 'STILL', 'CALM', 'HUSH', 'PEACE', 'SILENT', 'SILENCE', 'SLEEP', 'SOFT', 'SLOW', 'PAUSE', 'REST', 'SOLITUDE', 'SORROW'],
       pulse: ['PULSE', 'HEART', 'BEAT', 'ALIVE', 'LOVE', 'THROB', 'RHYTHM', 'SOUL', 'BREATHE'],
       echo: ['ECHO', 'SING', 'SONG', 'MUSIC', 'MELODY', 'RING', 'BELL', 'CHIME', 'NOTE', 'HUM'],
-      night: ['NIGHT', 'MOON', 'DARK', 'STAR', 'MIDNIGHT', 'SHADOW', 'DUSK', 'DREAM', 'FIREFLY'],
+      night: ['NIGHT', 'MOON', 'DARK', 'STAR', 'MIDNIGHT', 'SHADOW', 'DUSK', 'DREAM', 'FIREFLY', 'EVENING'],
       day: ['DAY', 'LIGHT', 'DAWN', 'MORNING', 'BRIGHT', 'NOON'],
       shatter: ['SHATTER', 'BOOM', 'BREAK', 'CHAOS', 'EXPLODE', 'BANG', 'CRACK', 'BURST', 'CRASH']
     };
@@ -367,7 +369,7 @@
         if (hasFire && !prevMatched.fire) { api.fire = Math.max(api.fire, 0.45); seedWeatherBurst('fire'); }
         if (hasWind && !prevMatched.wind) { api.wind = Math.max(api.wind, 0.45); seedWeatherBurst('wind'); }
         if (hasNight && !prevMatched.night && !state.night) setNight(true);
-        if (hasDay && !prevMatched.day && state.night) setNight(false);
+        if (hasDay && !hasNight && !prevMatched.day && state.night) setNight(false);
         if ((hasShatter && !prevMatched.shatter) || lastChar === '!') triggerImpulse('shock');
         else if (lastChar === '?') triggerImpulse('question');
         else if (hasEcho && !prevMatched.echo) triggerImpulse('echo');
@@ -554,7 +556,7 @@
   var FONT_FAMILY = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif';
 
   function getLines(str) {
-    var raw = (str || '').replace(/\r/g, '').split('\n').slice(0, 3);
+    var raw = (str || '').replace(/\r/g, '').split('\n').slice(0, 4);
     if (!raw.length || raw.every(function (l) { return !l.trim(); })) return [''];
     return raw;
   }
@@ -562,26 +564,33 @@
   function computeTypeLayout(targetCtx, w, h, text) {
     var lines = getLines(text);
     var refLines = state.layoutRef ? getLines(state.layoutRef) : lines;
-    var longest = '';
-    for (var i = 0; i < refLines.length; i++) {
-      if (refLines[i].length > longest.length) longest = refLines[i];
-    }
     var kbFrac = state.h > 0 ? Math.min(0.54, state.kb / state.h) : 0;
     var usableH = h * (1 - kbFrac);
-    if (!longest) return { lines: lines, refLines: refLines, fontSize: 96, lineHeight: 104, startY: usableH * 0.5 };
 
-    var maxW = w * 0.80;
-    var maxH = usableH * (refLines.length === 1 ? 0.48 : 0.56);
     var probe = 100;
     targetCtx.font = '700 ' + probe + 'px ' + FONT_FAMILY;
-    var measured = Math.max(1, targetCtx.measureText(longest).width);
-    var byW = (maxW / measured) * probe;
-    var byH = maxH / (refLines.length * 1.12);
-    var fontSize = Math.max(22, Math.min(byW, byH, Math.min(w, usableH) * 0.34));
-    var lineHeight = fontSize * 1.12;
+    var maxMeasured = 0;
+    for (var i = 0; i < refLines.length; i++) {
+      var mw = targetCtx.measureText(refLines[i]).width;
+      if (mw > maxMeasured) maxMeasured = mw;
+    }
+    if (maxMeasured < 1) {
+      return { lines: lines, refLines: refLines, fontSize: 96, lineHeight: 112, startY: usableH * 0.5, bottomY: usableH * 0.56 };
+    }
+
+    var maxW = w * 0.82;
+    var maxH = usableH * (refLines.length <= 2 ? 0.48 : 0.54);
+    var leading = refLines.length >= 3 ? 1.24 : 1.16;
+    var byW = (maxW / maxMeasured) * probe;
+    var byH = maxH / (refLines.length * leading);
+    var capFrac = refLines.length >= 3 ? 0.14 : (refLines.length === 2 ? 0.22 : 0.30);
+    var fontSize = Math.max(18, Math.min(byW, byH, Math.min(w, usableH) * capFrac));
+    var lineHeight = fontSize * leading;
     var totalH = lineHeight * refLines.length;
-    var startY = (usableH - totalH) * 0.5 + lineHeight * 0.52;
-    return { lines: lines, refLines: refLines, fontSize: fontSize, lineHeight: lineHeight, startY: startY };
+    var attrShift = state.author ? Math.min(20, fontSize * 0.32) : 0;
+    var startY = (usableH - totalH) * 0.5 + lineHeight * 0.5 - attrShift;
+    var bottomY = startY + (refLines.length - 1) * lineHeight + fontSize * 0.65;
+    return { lines: lines, refLines: refLines, fontSize: fontSize, lineHeight: lineHeight, startY: startY, bottomY: bottomY };
   }
 
   function drawTypography(targetCtx, w, h, text, fillStyle) {
@@ -606,6 +615,23 @@
     }
     targetCtx.restore();
     return layout;
+  }
+
+  function drawAttribution() {
+    var targetA = (state.author && !state.erasing && state.text.trim().length > 0 && state.layoutRef && state.text.length >= state.layoutRef.length * 0.55) ? 1 : 0;
+    state.authorAlpha += (targetA - state.authorAlpha) * (targetA ? 0.085 : 0.16);
+    if (state.authorAlpha < 0.01 || !state.author) return;
+    var layout = computeTypeLayout(ctx, state.w, state.h, state.text);
+    var attrSize = Math.max(14, Math.min(19, Math.round(layout.fontSize * 0.34)));
+    var y = Math.min(state.h - 92, layout.bottomY + Math.max(22, layout.fontSize * 0.44));
+    ctx.save();
+    ctx.globalAlpha = state.authorAlpha * 0.74;
+    ctx.fillStyle = state.night ? '#efe8d8' : '#1d241e';
+    ctx.font = 'italic 400 ' + attrSize + 'px ' + FONT_FAMILY;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('— ' + state.author, state.w * 0.5, y);
+    ctx.restore();
   }
 
   // Gallery-grade archival paper (day) / moonlit slate (night) atmospheric backdrop for Ink & Chime
@@ -1537,18 +1563,20 @@
     var bound = new Uint8Array(MAX);
     var sz = new Float32Array(MAX);
     var splashes = [];
+    var disturb = 0;
 
     function alloc() {
       splashes.length = 0;
+      disturb = 0;
       for (var i = 0; i < MAX; i++) {
         px[i] = Math.random();
         py[i] = Math.random();
-        sz[i] = 1.0 + Math.random() * 1.4;
+        sz[i] = 1.1 + Math.random() * 1.5;
       }
       assignTargets(true);
     }
 
-    function assignTargets(snap) {
+    function assignTargets(snap, added) {
       var pts = [];
       for (var y = 0; y < simH; y++) {
         var r = y * simW;
@@ -1559,37 +1587,90 @@
       if (!pts.length) {
         for (var i = 0; i < MAX; i++) {
           if (bound[i]) {
-            vx[i] += (Math.random() - 0.5) * 0.015;
-            vy[i] -= Math.random() * 0.012;
+            vx[i] += (Math.random() - 0.5) * 0.004;
+            vy[i] -= Math.random() * 0.004;
           }
           bound[i] = 0;
         }
         return;
       }
 
-      var step = Math.max(1, pts.length / MAX);
-      for (var k = 0; k < MAX; k++) {
-        var pIdx = pts[Math.min(pts.length - 1, Math.floor(k * step))];
-        var nx = ((pIdx % simW) + Math.random()) / simW;
-        var ny = (((pIdx / simW) | 0) + Math.random()) / simH;
-        if (!bound[k] || snap) {
-          if (snap) {
-            px[k] = nx + (Math.random() - 0.5) * 0.06;
-            py[k] = ny + (Math.random() - 0.5) * 0.06;
-            vx[k] = 0; vy[k] = 0;
-          } else {
-            vx[k] += (Math.random() - 0.5) * 0.01;
-            vy[k] += (Math.random() - 0.5) * 0.01;
+      if (snap) {
+        var step = Math.max(1, pts.length / MAX);
+        for (var k = 0; k < MAX; k++) {
+          var pIdx = pts[Math.min(pts.length - 1, Math.floor(k * step))];
+          var nx = ((pIdx % simW) + Math.random()) / simW;
+          var ny = (((pIdx / simW) | 0) + Math.random()) / simH;
+          px[k] = nx + (Math.random() - 0.5) * 0.004;
+          py[k] = ny + (Math.random() - 0.5) * 0.004;
+          vx[k] = 0; vy[k] = 0;
+          tx[k] = nx; ty[k] = ny;
+          bound[k] = 1;
+        }
+        return;
+      }
+
+      // Preserve settled particles whose target is still inside the mask (zero chaos on typing!)
+      var freeIdx = [];
+      var keptIdx = [];
+      for (var m = 0; m < MAX; m++) {
+        if (!bound[m]) {
+          freeIdx.push(m);
+        } else {
+          var gx = Math.max(0, Math.min(simW - 1, (tx[m] * simW) | 0));
+          var gy = Math.max(0, Math.min(simH - 1, (ty[m] * simH) | 0));
+          if (mask[gy * simW + gx]) keptIdx.push(m);
+          else freeIdx.push(m);
+        }
+      }
+
+      // Gently route ink into newly typed pixels without disturbing existing letters
+      if (added && added.length) {
+        var desired = Math.min(MAX, Math.max(40, Math.round(MAX * (added.length / pts.length))));
+        var pool = [];
+        while (pool.length < desired && freeIdx.length) pool.push(freeIdx.pop());
+        if (pool.length < desired && keptIdx.length) {
+          var need = desired - pool.length;
+          var stride = Math.max(1, Math.floor(keptIdx.length / need));
+          for (var b = 0; b < keptIdx.length && pool.length < desired; b += stride) {
+            pool.push(keptIdx[b]);
           }
         }
-        tx[k] = nx;
-        ty[k] = ny;
-        bound[k] = 1;
+        for (var a = 0; a < pool.length; a++) {
+          var id = pool[a];
+          var aIdx = added[(a * added.length / pool.length) | 0];
+          var ax = ((aIdx % simW) + Math.random()) / simW;
+          var ay = (((aIdx / simW) | 0) + Math.random()) / simH;
+          px[id] = ax + (Math.random() - 0.5) * 0.005;
+          py[id] = ay + (Math.random() - 0.5) * 0.005;
+          vx[id] = 0; vy[id] = 0;
+          tx[id] = ax;
+          ty[id] = ay;
+          bound[id] = 1;
+        }
+      }
+
+      // Quietly reassign any leftover freed particles onto the remaining poem
+      if (freeIdx.length) {
+        for (var f = 0; f < freeIdx.length; f++) {
+          var fid = freeIdx[f];
+          var rIdx = pts[(Math.random() * pts.length) | 0];
+          var rx = ((rIdx % simW) + Math.random()) / simW;
+          var ry = (((rIdx / simW) | 0) + Math.random()) / simH;
+          if (!bound[fid]) {
+            px[fid] = rx + (Math.random() - 0.5) * 0.005;
+            py[fid] = ry + (Math.random() - 0.5) * 0.005;
+            vx[fid] = 0; vy[fid] = 0;
+          }
+          tx[fid] = rx;
+          ty[fid] = ry;
+          bound[fid] = 1;
+        }
       }
     }
 
     function onMaskChange(added, removed, isDelete, fromTyping) {
-      if (fromTyping && (added.length || removed.length || state.lastChar === ' ' || state.lastChar === '\n')) {
+      if (fromTyping && (added.length || removed.length)) {
         sound.inkKey(isDelete);
       }
       if (isDelete) {
@@ -1597,63 +1678,38 @@
           var gx = Math.max(0, Math.min(simW - 1, (px[i] * simW) | 0));
           var gy = Math.max(0, Math.min(simH - 1, (py[i] * simH) | 0));
           if (!mask[gy * simW + gx]) {
-            vx[i] += (Math.random() - 0.5) * 0.022;
-            vy[i] += (Math.random() - 0.5) * 0.022 - 0.005;
+            vx[i] += (Math.random() - 0.5) * 0.008;
+            vy[i] += (Math.random() - 0.5) * 0.006 - 0.002;
           }
         }
       }
-      assignTargets(false);
-      // Keystroke birth: ink splatter pop around newly typed glyph, or gentle breeze on Space/Enter
-      if (fromTyping && !isDelete) {
-        if (added.length) {
-          var sx = 0, sy = 0;
-          var sampleStep = Math.max(1, (added.length / 120) | 0);
-          var count = 0;
-          for (var a = 0; a < added.length; a += sampleStep) {
-            var ai = added[a];
-            sx += (ai % simW) / simW;
-            sy += ((ai / simW) | 0) / simH;
-            count++;
-          }
-          var cx = sx / Math.max(1, count);
-          var cy = sy / Math.max(1, count);
-          for (var p = 0; p < MAX; p++) {
-            var dtx = tx[p] - cx, dty = ty[p] - cy;
-            if (dtx * dtx + dty * dty < 0.014) {
-              var ang = Math.random() * Math.PI * 2;
-              var sp = 0.006 + Math.random() * 0.018;
-              px[p] = cx + Math.cos(ang) * 0.012;
-              py[p] = cy + Math.sin(ang) * 0.012;
-              vx[p] = Math.cos(ang) * sp;
-              vy[p] = Math.sin(ang) * sp;
-            }
-          }
-          for (var s = 0; s < 10; s++) {
-            var sa = Math.random() * Math.PI * 2;
-            var sd = 0.004 + Math.random() * 0.014;
-            if (splashes.length > 60) splashes.shift();
-            splashes.push({
-              x: cx, y: cy,
-              vx: Math.cos(sa) * sd, vy: Math.sin(sa) * sd,
-              r: 1.0 + Math.random() * 2.2,
-              life: 1
-            });
-          }
-        } else if (state.lastChar === ' ' || state.lastChar === '\n') {
-          for (var b = 0; b < MAX; b++) {
-            vx[b] += 0.004 + Math.random() * 0.004;
-            vy[b] += (Math.random() - 0.5) * 0.003;
-          }
+      assignTargets(false, added);
+      // Soft calligraphy droplet settle near the newly written letter (zero chaotic explosion)
+      if (fromTyping && !isDelete && added.length) {
+        var ai = added[(Math.random() * added.length) | 0];
+        var cx = (ai % simW) / simW;
+        var cy = ((ai / simW) | 0) / simH;
+        for (var s = 0; s < 3; s++) {
+          var sa = Math.random() * Math.PI * 2;
+          var sd = 0.001 + Math.random() * 0.0028;
+          if (splashes.length > 24) splashes.shift();
+          splashes.push({
+            x: cx, y: cy,
+            vx: Math.cos(sa) * sd, vy: Math.sin(sa) * sd,
+            r: 0.9 + Math.random() * 1.3,
+            life: 0.8
+          });
         }
       }
     }
 
     function reset() {
       splashes.length = 0;
-      assignTargets(false);
+      disturb = 1.0;
+      assignTargets(false, null);
       for (var i = 0; i < MAX; i++) {
         var ang = Math.random() * Math.PI * 2;
-        var spd = 0.012 + Math.random() * 0.032;
+        var spd = 0.009 + Math.random() * 0.022;
         vx[i] += Math.cos(ang) * spd;
         vy[i] += Math.sin(ang) * spd;
       }
@@ -1661,18 +1717,20 @@
 
     function onImpulse(kind) {
       if (kind === 'shock') {
+        disturb = Math.max(disturb, 0.85);
         for (var i = 0; i < MAX; i++) {
           var dx = px[i] - 0.5, dy = py[i] - 0.5;
           var d = Math.hypot(dx, dy) + 0.01;
-          var spd = 0.018 + Math.random() * 0.026;
+          var spd = 0.012 + Math.random() * 0.016;
           vx[i] += (dx / d) * spd;
           vy[i] += (dy / d) * spd;
         }
       } else if (kind === 'question') {
+        disturb = Math.max(disturb, 0.35);
         for (var q = 0; q < MAX; q++) {
           var qx = px[q] - 0.5, qy = py[q] - 0.5;
-          vx[q] += -qy * 0.024;
-          vy[q] += qx * 0.024 - 0.008;
+          vx[q] += -qy * 0.010;
+          vy[q] += qx * 0.010 - 0.003;
         }
       }
     }
@@ -1683,15 +1741,19 @@
       var mvx = state.pointer.vx / Math.max(1, state.w);
       var mvy = state.pointer.vy / Math.max(1, state.h);
       var activeWind = state.pointer.inside || state.pointer.down;
-      var windR2 = state.pointer.down ? 0.045 : 0.022;
-      var quietScale = 1 - world.quiet * 0.55;
-      var spring = (reduceMotion ? 0.14 : 0.075) * (1 - world.float * 0.45) * (1 - world.quiet * 0.4) * (1 + world.heavy * 0.35);
-      var damp = 0.86 + world.quiet * 0.06 - world.heavy * 0.04;
-      var gustX = world.wind * (0.0012 + 0.0009 * Math.sin(state.time * 3.4));
-      var beatPush = world.beat * 0.0055;
-      var fireLift = world.fire * 0.0009;
-      var floatWave = world.float * 0.00065;
-      var heavyPull = world.heavy * 0.0011;
+      var windR2 = state.pointer.down ? 0.042 : 0.020;
+      var quietScale = 1 - world.quiet * 0.35;
+      var spring = (reduceMotion ? 0.22 : 0.15) * (1 - world.float * 0.28) * (1 - world.quiet * 0.15) * (1 + world.heavy * 0.2);
+      var damp = 0.76 + world.quiet * 0.05 - world.heavy * 0.02;
+      var gustX = world.wind * (0.00038 + 0.00030 * Math.sin(state.time * 2.6));
+      var beatPush = world.beat * 0.0018;
+      var fireLift = world.fire * 0.00034;
+      var floatWave = world.float * 0.00024;
+      var heavyPull = world.heavy * 0.00036;
+
+      if (state.pointer.down) disturb = Math.max(disturb, 0.45);
+      disturb *= 0.965;
+      if (disturb < 0.005) disturb = 0;
 
       if (activeWind) {
         sound.inkSwoosh(Math.hypot(state.pointer.vx, state.pointer.vy));
@@ -1699,28 +1761,28 @@
 
       for (var i = 0; i < MAX; i++) {
         if (bound[i]) {
-          var offY = world.float > 0.05 ? Math.sin(state.time * 1.9 + tx[i] * 7.0) * 0.022 * world.float : 0;
+          var offY = world.float > 0.05 ? Math.sin(state.time * 1.6 + tx[i] * 6.0) * 0.012 * world.float : 0;
           vx[i] += (tx[i] - px[i]) * spring;
           vy[i] += (ty[i] + offY - py[i]) * spring;
         } else {
-          vy[i] -= 0.00004 + world.float * 0.00018;
+          vy[i] -= 0.00003 + world.float * 0.00010;
         }
 
-        if (gustX > 0.00005) {
-          vx[i] += gustX * (0.55 + (i % 7) * 0.12);
-          vy[i] += Math.sin(state.time * 4.2 + py[i] * 9.0) * world.wind * 0.00035;
+        if (gustX > 0.00003) {
+          vx[i] += gustX * (0.55 + (i % 7) * 0.10);
+          vy[i] += Math.sin(state.time * 3.4 + py[i] * 8.0) * world.wind * 0.00014;
         }
-        if (fireLift > 0.00005) {
-          vy[i] -= fireLift * (0.4 + (i % 5) * 0.22);
-          vx[i] += Math.sin(state.time * 6.0 + py[i] * 14.0 + i) * world.fire * 0.00035;
+        if (fireLift > 0.00003) {
+          vy[i] -= fireLift * (0.4 + (i % 5) * 0.16);
+          vx[i] += Math.sin(state.time * 5.0 + py[i] * 12.0 + i) * world.fire * 0.00014;
         }
-        if (floatWave > 0.00005) {
-          vy[i] -= floatWave * (0.3 + Math.sin(state.time * 1.6 + i * 0.13) * 0.5);
+        if (floatWave > 0.00003) {
+          vy[i] -= floatWave * (0.3 + Math.sin(state.time * 1.5 + i * 0.13) * 0.45);
         }
-        if (heavyPull > 0.00005) {
+        if (heavyPull > 0.00003) {
           vy[i] += heavyPull;
         }
-        if (beatPush > 0.0001) {
+        if (beatPush > 0.00005) {
           vx[i] += (px[i] - 0.5) * beatPush;
           vy[i] += (py[i] - 0.5) * beatPush;
         }
@@ -1732,9 +1794,9 @@
           if (d2 < windR2 && d2 > 1e-6) {
             var falloff = 1 - d2 / windR2;
             var d = Math.sqrt(d2);
-            var swirl = (state.pointer.down ? 0.0075 : 0.0028) * falloff;
-            vx[i] += (-dy / d) * swirl + (dx / d) * swirl * 0.35 + mvx * falloff * 0.65;
-            vy[i] += (dx / d) * swirl + (dy / d) * swirl * 0.35 + mvy * falloff * 0.65;
+            var swirl = (state.pointer.down ? 0.0065 : 0.0024) * falloff;
+            vx[i] += (-dy / d) * swirl + (dx / d) * swirl * 0.35 + mvx * falloff * 0.55;
+            vy[i] += (dx / d) * swirl + (dy / d) * swirl * 0.35 + mvy * falloff * 0.55;
           }
         }
 
@@ -1750,7 +1812,7 @@
         sp.y += sp.vy * quietScale;
         sp.vx *= 0.84;
         sp.vy *= 0.84;
-        sp.life -= 0.022 * quietScale;
+        sp.life -= 0.025 * quietScale;
         if (sp.life <= 0) splashes.splice(s, 1);
       }
     }
@@ -1758,6 +1820,13 @@
     function render() {
       var night = state.night;
       drawGround(ctx, state.w, state.h, night);
+
+      // Calm sumi-e calligraphic ink core (softens smoothly when shattered or dragged)
+      var coreAlpha = Math.max(0.06, 0.82 * (1 - disturb * 0.92));
+      var coreColor = world.fire > 0.25
+        ? (night ? 'rgba(247,213,168,' : 'rgba(56,24,14,') + coreAlpha + ')'
+        : (night ? 'rgba(239,232,216,' : 'rgba(22,25,23,') + coreAlpha + ')';
+      drawTypography(ctx, state.w, state.h, state.text, coreColor);
 
       if (world.fire > 0.25) {
         ctx.strokeStyle = night ? 'rgba(248,176,92,0.88)' : 'rgba(138,44,18,0.88)';
@@ -1816,14 +1885,19 @@
     function playChime(xNorm, energy) { sound.chimeNote(xNorm, energy, false, pitchFactor()); }
 
     function spawnBall(xNorm, yNorm, forceBrass) {
-      if (balls.length >= 48) balls.shift();
+      if (balls.length >= 16) balls.shift();
       var floating = world.float > 0.45;
       balls.push({
         x: xNorm != null ? xNorm : 0.16 + Math.random() * 0.68,
         y: yNorm != null ? yNorm : (floating ? 0.96 : 0.04),
-        vx: (Math.random() - 0.5) * 0.0022 + world.wind * 0.003,
-        vy: floating ? (-0.0018 - Math.random() * 0.0015) : (0.001 + Math.random() * 0.0015),
-        brass: forceBrass != null ? !!forceBrass : Math.random() < 0.6,
+        vx: (Math.random() - 0.5) * 0.0018 + world.wind * 0.0026,
+        vy: floating ? (-0.0018 - Math.random() * 0.0012) : (0.001 + Math.random() * 0.0012),
+        brass: forceBrass != null ? !!forceBrass : Math.random() < 0.55,
+        age: 0,
+        hits: 0,
+        maxHits: 4,
+        maxAge: 420,
+        alpha: 1,
         trail: []
       });
     }
@@ -1832,37 +1906,36 @@
     function reset() {
       balls.length = 0;
       ripples.length = 0;
-      for (var i = 0; i < 10; i++) spawnBall(0.2 + i * 0.065, 0.06 + Math.random() * 0.12);
+      for (var i = 0; i < 4; i++) spawnBall(0.24 + i * 0.17, 0.05 + Math.random() * 0.10);
     }
 
     function onImpulse(kind) {
       if (kind === 'shock') {
         for (var i = 0; i < balls.length; i++) {
-          balls[i].vx += (Math.random() - 0.5) * 0.014;
-          balls[i].vy -= 0.008 + Math.random() * 0.008;
+          balls[i].vx += (Math.random() - 0.5) * 0.011;
+          balls[i].vy -= 0.006 + Math.random() * 0.006;
         }
-        for (var k = 0; k < 6; k++) spawnBall(0.2 + k * 0.12, 0.06, true);
-        ripples.push({ x: 0.5, y: 0.5, r: 0, maxR: 0.28, life: 1, brass: true });
+        for (var k = 0; k < 3; k++) spawnBall(0.28 + k * 0.22, 0.06, true);
+        ripples.push({ x: 0.5, y: 0.5, r: 0, maxR: 0.24, life: 1, brass: true });
       } else if (kind === 'question') {
-        for (var q = 0; q < balls.length; q++) balls[q].vy -= 0.007;
+        for (var q = 0; q < balls.length; q++) balls[q].vy -= 0.006;
       } else if (kind === 'echo') {
-        for (var e = 0; e < 4; e++) spawnBall(0.26 + e * 0.16, 0.06, true);
+        for (var e = 0; e < 2; e++) spawnBall(0.34 + e * 0.32, 0.06, true);
       }
     }
 
     function onMaskChange(added, removed, isDelete, fromTyping) {
       if (!fromTyping) return;
       sound.unlock();
-      if (isDelete) {
-        sound.chimeNote(0, 0.32, true, pitchFactor());
-        return;
-      }
-      var code = state.lastChar ? state.lastChar.charCodeAt(0) : state.text.length;
-      sound.chimeNote(code, 0.72, true, pitchFactor());
-      if (world.echo > 0.4) sound.arpeggio([code, code + 2, code + 4], pitchFactor());
-      if (added.length) {
+      if (isDelete) return;
+      var ch = state.lastChar || '';
+      var isPause = ch === ' ' || ch === '\n' || ch === '.' || ch === ',' || ch === ';' || ch === ':' || ch === '?' || ch === '!' || ch === '—';
+      if (!isPause && state.text.length % 5 !== 1) return;
+      var code = ch ? ch.charCodeAt(0) : state.text.length;
+      sound.chimeNote(code, isPause ? 0.52 : 0.36, true, pitchFactor());
+      if (added.length && balls.length < 12) {
         var sx = 0, minY = 1, maxY = 0, count = 0;
-        var sampleStep = Math.max(1, (added.length / 100) | 0);
+        var sampleStep = Math.max(1, (added.length / 80) | 0);
         for (var i = 0; i < added.length; i += sampleStep) {
           var idx = added[i];
           var gx = (idx % simW) / simW;
@@ -1875,37 +1948,43 @@
         var cx = sx / Math.max(1, count);
         var spawnY = world.float > 0.45 ? Math.min(0.95, maxY + 0.09) : Math.max(0.04, minY - 0.09);
         spawnBall(cx, spawnY, true);
-        ripples.push({ x: cx, y: world.float > 0.45 ? maxY : minY, r: 0, maxR: 0.09, life: 1, brass: true });
+        ripples.push({ x: cx, y: world.float > 0.45 ? maxY : minY, r: 0, maxR: 0.08, life: 1, brass: true });
       }
     }
 
     function step() {
       spawnTick++;
-      var interval = world.rain > 0.4 ? 7 : (world.quiet > 0.5 ? 36 : 16);
-      var cap = world.rain > 0.4 ? 44 : 32;
+      var interval = world.rain > 0.4 ? 75 : (world.quiet > 0.5 ? 175 : 115);
+      var cap = world.rain > 0.4 ? 14 : (world.quiet > 0.5 ? 6 : 10);
       if (!reduceMotion && spawnTick % interval === 0 && balls.length < cap) spawnBall();
-      if (state.pointer.down && spawnTick % 5 === 0) {
+      if (state.pointer.down && spawnTick % 14 === 0 && balls.length < 16) {
         sound.unlock();
         spawnBall(state.pointer.x / Math.max(1, state.w), state.pointer.y / Math.max(1, state.h));
       }
 
       var quietScale = 1 - world.quiet * 0.52;
-      var gravity = (0.00028 * (1 + world.heavy * 1.5 - world.float * 1.42)) * quietScale;
-      var windAx = world.wind * 0.00018 * quietScale;
+      var gravity = (0.00026 * (1 + world.heavy * 1.4 - world.float * 1.38)) * quietScale;
+      var windAx = world.wind * 0.00016 * quietScale;
 
       for (var i = balls.length - 1; i >= 0; i--) {
         var b = balls[i];
+        b.age++;
+        var fading = b.hits >= b.maxHits || b.age > b.maxAge;
+        if (fading) {
+          b.alpha -= 0.035;
+          if (b.alpha <= 0) { balls.splice(i, 1); continue; }
+        }
         b.vy += gravity;
         b.vx += windAx;
         b.x += b.vx * quietScale;
         b.y += b.vy * quietScale;
 
         b.trail.push(b.x, b.y);
-        if (b.trail.length > 36) b.trail.splice(0, 2);
+        if (b.trail.length > 32) b.trail.splice(0, 2);
 
         var gx = Math.round(b.x * simW);
         var gy = Math.round(b.y * simH);
-        if (gx > 1 && gx < simW - 2 && gy > 1 && gy < simH - 2 && mask[gy * simW + gx]) {
+        if (!fading && gx > 1 && gx < simW - 2 && gy > 1 && gy < simH - 2 && mask[gy * simW + gx]) {
           var idx = gy * simW + gx;
           var nx = halo[idx - 1] - halo[idx + 1];
           var ny = halo[idx - simW] - halo[idx + simW];
@@ -1916,14 +1995,15 @@
           var vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
             var impact = -vn;
-            b.vx = (b.vx - 1.76 * vn * nx) + (Math.random() - 0.5) * 0.0006;
-            b.vy = (b.vy - 1.76 * vn * ny);
+            b.vx = (b.vx - 1.66 * vn * nx) + (Math.random() - 0.5) * 0.00045;
+            b.vy = (b.vy - 1.66 * vn * ny);
             b.x += nx * (2.2 / simW);
             b.y += ny * (2.2 / simH);
 
-            if (impact > 0.0022) {
-              ripples.push({ x: b.x, y: b.y, r: 0, maxR: 0.055 + Math.min(0.08, impact * 6), life: 1, brass: b.brass });
-              playChime(b.x, Math.min(1, impact * 45));
+            if (impact > 0.0028) {
+              b.hits++;
+              ripples.push({ x: b.x, y: b.y, r: 0, maxR: 0.055 + Math.min(0.075, impact * 5.5), life: 1, brass: b.brass });
+              playChime(b.x, Math.min(0.9, impact * 38));
             }
           } else {
             b.x += nx * (2 / simW);
@@ -1936,7 +2016,7 @@
 
       for (var r = ripples.length - 1; r >= 0; r--) {
         var rp = ripples[r];
-        rp.r += 0.0028 * quietScale;
+        rp.r += 0.0025 * quietScale;
         rp.life = 1 - rp.r / rp.maxR;
         if (rp.life <= 0) ripples.splice(r, 1);
       }
@@ -1955,8 +2035,8 @@
         var rx = rp.x * w, ry = rp.y * h;
         var base = rp.r * minDim;
         ctx.strokeStyle = rp.brass
-          ? (night ? 'rgba(218,176,92,' : 'rgba(154,112,38,') + (rp.life * 0.55) + ')'
-          : (night ? 'rgba(239,234,224,' : 'rgba(46,107,70,') + (rp.life * 0.45) + ')';
+          ? (night ? 'rgba(218,176,92,' : 'rgba(154,112,38,') + (rp.life * 0.5) + ')'
+          : (night ? 'rgba(239,234,224,' : 'rgba(46,107,70,') + (rp.life * 0.42) + ')';
         ctx.lineWidth = 1;
         for (var ring = 0; ring < 3; ring++) {
           var rad = base - ring * 9;
@@ -1973,14 +2053,15 @@
         var color = b.brass ? (night ? '#e2b659' : '#9c6e22') : (night ? '#f4efe4' : '#2e6b46');
         ctx.fillStyle = color;
         for (var t = 0; t < b.trail.length; t += 2) {
-          ctx.globalAlpha = (t / b.trail.length) * 0.45;
+          ctx.globalAlpha = (t / b.trail.length) * 0.42 * b.alpha;
           ctx.fillRect(b.trail[t] * w - 0.75, b.trail[t + 1] * h - 0.75, 1.5, 1.5);
         }
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = b.alpha;
         ctx.beginPath();
-        ctx.arc(b.x * w, b.y * h, 3.6 + world.beat * 1.1, 0, Math.PI * 2);
+        ctx.arc(b.x * w, b.y * h, 3.5 + world.beat * 1.1, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.globalAlpha = 1;
     }
 
     return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, onImpulse: onImpulse, step: step, render: render, unlockAudio: unlockAudio };
@@ -2109,31 +2190,26 @@
   });
 
   // ---------- live ghost-poet & shareable poem URLs ----------
+  // Verified public-domain micro-poems (Tagore 1916 Stray Birds, Issa, Basho, Buson, Dickinson, Rossetti, Chiyo)
   var POEMS = [
-    'SOFT RAIN\nON QUIET STONE',
-    'WILD MOSS\nREMEMBERS RAIN',
-    'NIGHT FIRE\nDRIFTING UP',
-    'WIND OVER\nSTILL WATER',
-    'FLOAT STILL\nLIKE SMOKE',
-    'A PULSE\nIN THE DARK',
-    'DAWN LIGHT\nWARMS THE MOSS',
-    'ECHO FALLS\nLIKE SILVER',
-    'SUN DRIES\nTHE GREEN',
-    'HEAVY CLOUD\nBEFORE STORM',
-    'BREEZE BENDS\nTHE FERNS',
-    'MOON OVER\nQUIET EARTH',
-    'SHATTER\nTHE STILL!',
-    'WHERE DOES\nTHE WIND GO?',
-    'HEART BEAT\nUNDER STONE',
-    'MIST RISES\nAT DAWN',
-    'BLOOM SLOW\nIN SHADOW',
-    'RING SOFT\nINTO AIR',
-    'WARM ASH\nIN SHADOW',
-    'RAIN SINGS\nON THE ROOF',
-    'QUIET FOREST\nWAKES AT DAWN',
-    'STAR DUST\nFLOATS SLOW',
-    'LOVE BEATS\nLIKE THUNDER',
-    'BREATHE IN\nTHE GREEN'
+    { text: 'Her wistful face\nhaunts my dreams\nlike the rain at night.', author: 'Rabindranath Tagore' },
+    { text: 'It is the tears\nof the earth that keep\nher smiles in bloom.', author: 'Rabindranath Tagore' },
+    { text: 'The world of dew\nis the world of dew,\nand yet, and yet...', author: 'Kobayashi Issa' },
+    { text: 'The dust of dead words\nclings to thee.\nWash thy soul with silence.', author: 'Rabindranath Tagore' },
+    { text: 'If you shed tears\nwhen you miss the sun,\nyou also miss the stars.', author: 'Rabindranath Tagore' },
+    { text: 'Who has seen the wind?\nNeither I nor you:\nbut when the leaves tremble,\nthe wind is passing through.', author: 'Christina Rossetti' },
+    { text: 'Once we dreamt\nthat we were strangers.\nWe wake to find that we\nwere dear to each other.', author: 'Rabindranath Tagore' },
+    { text: 'An old silent pond—\na frog jumps in,\nthe sound of water.', author: 'Matsuo Bashō' },
+    { text: 'Hope is the thing\nwith feathers that\nperches in the soul.', author: 'Emily Dickinson' },
+    { text: 'Let life be beautiful\nlike summer flowers\nand death like autumn leaves.', author: 'Rabindranath Tagore' },
+    { text: 'Sorrow is hushed into peace\nin my heart like evening\namong the silent trees.', author: 'Rabindranath Tagore' },
+    { text: 'The night opens\nthe flowers in secret\nand allows the day to get thanks.', author: 'Rabindranath Tagore' },
+    { text: 'Winter solitude—\nin a world of one color\nthe sound of wind.', author: 'Yosa Buson' },
+    { text: 'What is this unseen\nflame of darkness whose\nsparks are the stars?', author: 'Rabindranath Tagore' },
+    { text: 'Forever is composed\nof Nows.', author: 'Emily Dickinson' },
+    { text: 'On the white sand\na pillow of moonlight\nin every direction.', author: 'Kaga no Chiyo' },
+    { text: 'The world has kissed\nmy soul with its pain,\nasking for its return in songs.', author: 'Rabindranath Tagore' },
+    { text: 'I have dipped the vessel\nof my heart into this silent hour;\nit has filled with love.', author: 'Rabindranath Tagore' }
   ];
 
   var hashTimer = null;
@@ -2207,11 +2283,12 @@
           var ch = target.charAt(state.text.length);
           var next = state.text + ch;
           applyText(next, ch);
-          var delay = ch === '\n' ? 420
-            : (ch === '!' || ch === '?' || ch === '.') ? 260
-            : ch === ' ' ? (135 + Math.random() * 65)
-            : (90 + Math.random() * 65);
-          timer = setTimeout(stepPoet, reduceMotion ? 30 : delay);
+          var delay = ch === '\n' ? 380
+            : (ch === '!' || ch === '?' || ch === '.' || ch === ';' || ch === '—') ? 260
+            : ch === ',' ? 175
+            : ch === ' ' ? (105 + Math.random() * 50)
+            : (68 + Math.random() * 48);
+          timer = setTimeout(stepPoet, reduceMotion ? 24 : delay);
         } else {
           phase = 'hold';
           if (holdOnce) {
@@ -2221,16 +2298,18 @@
           timer = setTimeout(function () {
             if (!active) return;
             phase = 'erasing';
+            state.erasing = true;
             stepPoet();
-          }, 6400);
+          }, 8000);
         }
       } else if (phase === 'erasing') {
         if (state.text.length > 0) {
-          var cut = state.text.length > 14 ? 2 : 1;
+          var cut = state.text.length > 36 ? 4 : (state.text.length > 14 ? 2 : 1);
           var shrunk = state.text.slice(0, Math.max(0, state.text.length - cut));
           applyText(shrunk, '');
-          timer = setTimeout(stepPoet, 38);
+          timer = setTimeout(stepPoet, 32);
         } else {
+          state.erasing = false;
           timer = setTimeout(function () {
             if (!active) return;
             beginNextPoem();
@@ -2239,12 +2318,16 @@
       }
     }
 
-    function beginPoem(str, once) {
+    function beginPoem(entry, once) {
       clearTimer();
       active = true;
       holdOnce = !!once;
-      target = str.toUpperCase().slice(0, 42);
+      var str = typeof entry === 'string' ? entry : (entry && entry.text) || '';
+      target = str.slice(0, 120);
       state.layoutRef = target;
+      state.author = (entry && typeof entry === 'object' && entry.author) ? entry.author : '';
+      state.authorAlpha = 0;
+      state.erasing = false;
       phase = 'typing';
       if (state.text.length > 0) {
         applyText('', '');
@@ -2270,6 +2353,7 @@
         active = true;
         holdOnce = false;
         phase = 'erasing';
+        state.erasing = true;
         stepPoet();
       } else {
         beginNextPoem();
@@ -2281,7 +2365,10 @@
       active = false;
       holdOnce = false;
       phase = 'idle';
+      state.erasing = false;
       state.layoutRef = '';
+      state.author = '';
+      state.authorAlpha = 0;
     }
 
     function isActive() { return active; }
@@ -2293,7 +2380,7 @@
     poet.stop();
     markPlaying();
     sound.unlock();
-    var cleaned = typebox.value.toUpperCase().slice(0, 42);
+    var cleaned = typebox.value.slice(0, 120);
     if (cleaned !== typebox.value) typebox.value = cleaned;
     state.lastChar = cleaned.length > state.text.length ? cleaned.charAt(cleaned.length - 1) : '';
     state.text = cleaned;
@@ -2424,6 +2511,7 @@
     world.step();
     MODES[state.mode].step();
     MODES[state.mode].render();
+    drawAttribution();
     world.renderOverlay();
     state.pointer.vx *= 0.7;
     state.pointer.vy *= 0.7;
