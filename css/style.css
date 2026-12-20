@@ -33,6 +33,7 @@ body {
   transition: background-color .7s var(--ease), color .7s var(--ease);
 }
 
+#glstage,
 #stage {
   position: fixed;
   inset: 0;
@@ -40,6 +41,9 @@ body {
   height: 100vh;
   height: 100dvh;
   display: block;
+}
+#glstage { pointer-events: none; }
+#stage {
   touch-action: none;
   cursor: text;
 }

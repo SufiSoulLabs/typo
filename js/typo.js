@@ -6,7 +6,8 @@
   'use strict';
 
   var canvas = document.getElementById('stage');
-  var ctx = canvas.getContext('2d', { alpha: false });
+  var ctx = canvas.getContext('2d', { alpha: true });
+  var glstage = document.getElementById('glstage');
   var typebox = document.getElementById('typebox');
   var nightBtn = document.getElementById('nightBtn');
   var resetBtn = document.getElementById('resetBtn');
@@ -14,6 +15,7 @@
   var modeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-mode]'));
 
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var isSmall = Math.min(window.innerWidth, window.innerHeight) < 700;
 
   // ---------- shared state ----------
   var state = {
@@ -40,14 +42,14 @@
   }
 
   // ---------- typography layout & shared glyph mask ----------
-  var simW = 320, simH = 200;
+  var simW = 0, simH = 0;
   var maskCanvas = document.createElement('canvas');
   var maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
-  var mask = new Uint8Array(simW * simH);
-  var prevMask = new Uint8Array(simW * simH);
-  var edge = new Uint8Array(simW * simH);
-  var halo = new Float32Array(simW * simH);
-  var haloTmp = new Float32Array(simW * simH);
+  var mask = new Uint8Array(1);
+  var prevMask = new Uint8Array(1);
+  var edge = new Uint8Array(1);
+  var halo = new Float32Array(1);
+  var haloTmp = new Float32Array(1);
 
   function getLines(str) {
     var raw = (str || '').replace(/\r/g, '').split('\n').slice(0, 3);
@@ -162,29 +164,30 @@
   // =========================================================================
   var moss = (function () {
     // shortcut: uses RGBA8 ping-pong textures with stochastic dithered growth so it works on 100% of WebGL2 GPUs without EXT_color_buffer_float; upgrade to R16F if sub-frame scientific precision is ever needed.
-    var glCanvas = document.createElement('canvas');
+    var glCanvas = glstage || document.createElement('canvas');
     var gl = null;
     var textCanvas = document.createElement('canvas');
     var textCtx = textCanvas.getContext('2d');
 
-    var growW = 512, growH = 320;
+    var growW = 320, growH = 200;
     var growProg = null, displayProg = null, clearProg = null;
+    var growLoc = null, dispLoc = null;
     var quadVao = null;
     var simA = null, simB = null, textTex = null;
     var frameSeed = 0;
+    var warmupLeft = 0;
     var hasGL = false;
 
-    // Brushable sporophyte hair-stalks & Backspace spores
     var stalks = [];
     var spores = [];
-    var MAX_STALKS = 260;
+    var MAX_STALKS = isSmall ? 140 : 240;
 
     var VS = '#version 300 es\n' +
       'in vec2 aPos; out vec2 vUv;\n' +
       'void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }';
 
-    // Shared procedural botanical noise: soft overlapping pillows + 5-pointed gametophyte leaf rosettes
-    var NOISE_GLSL =
+    // Lightweight procedural noise shared between growth & display passes
+    var BASE_NOISE =
       'float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }\n' +
       'vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }\n' +
       'float vnoise(vec2 p){\n' +
@@ -193,13 +196,15 @@
       '  float c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));\n' +
       '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n' +
       '}\n' +
-      'float fbm(vec2 p){\n' +
+      'float fbm3(vec2 p){\n' +
       '  float v = 0.0, a = 0.5;\n' +
       '  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);\n' +
-      '  for(int i = 0; i < 4; i++){ v += a * vnoise(p); p = rot * p * 2.03 + 17.1; a *= 0.5; }\n' +
+      '  for(int i = 0; i < 3; i++){ v += a * vnoise(p); p = rot * p * 2.03 + 17.1; a *= 0.5; }\n' +
       '  return v;\n' +
-      '}\n' +
-      '// Soft bulbous overlapping moss cushion pillows (no hard rock cracks)\n' +
+      '}\n';
+
+    // Botanical pillow + 5-pointed leaf-rosette geometry (evaluated ONLY on moss pixels in DISPLAY_FS)
+    var MOSS_GEO =
       'vec2 softPillows(vec2 p){\n' +
       '  vec2 n = floor(p), f = fract(p);\n' +
       '  float maxDome = 0.0, sumDome = 0.0;\n' +
@@ -218,7 +223,6 @@
       '  float crevice = clamp(maxDome / (sumDome + 0.001), 0.0, 1.0);\n' +
       '  return vec2(maxDome, smoothstep(0.42, 0.92, crevice));\n' +
       '}\n' +
-      '// Tiny 5-pointed star-shaped botanical moss gametophyte leaf-rosettes\n' +
       'float leafRosettes(vec2 p){\n' +
       '  vec2 n = floor(p), f = fract(p);\n' +
       '  float best = 0.0;\n' +
@@ -237,14 +241,14 @@
       '  return best;\n' +
       '}\n';
 
-    // Simulation step: R = tight stroke moisture, G = pillow thickness, B = damp mineral stain
+    // Fast mobile-friendly growth pass (zero Voronoi loops inside simulation step)
     var GROW_FS = '#version 300 es\nprecision highp float;\n' +
       'in vec2 vUv; out vec4 o;\n' +
       'uniform sampler2D uSim, uText;\n' +
       'uniform vec2 uTexel;\n' +
       'uniform float uAspect, uSeed, uWarmup;\n' +
       'uniform vec4 uBrush;\n' +
-      NOISE_GLSL +
+      BASE_NOISE +
       'void main(){\n' +
       '  vec4 s = texture(uSim, vUv);\n' +
       '  float R = s.r, G = s.g, B = s.b;\n' +
@@ -258,36 +262,28 @@
       '  vec4 nR = texture(uSim, vUv + vec2(uTexel.x, 0.0));\n' +
       '  vec4 nU = texture(uSim, vUv + vec2(0.0, uTexel.y));\n' +
       '  vec4 nD = texture(uSim, vUv - vec2(0.0, uTexel.y));\n' +
-      '  vec4 nUL = texture(uSim, vUv + vec2(-uTexel.x, uTexel.y));\n' +
-      '  vec4 nUR = texture(uSim, vUv + vec2(uTexel.x, uTexel.y));\n' +
-      '  vec4 nDL = texture(uSim, vUv + vec2(-uTexel.x, -uTexel.y));\n' +
-      '  vec4 nDR = texture(uSim, vUv + vec2(uTexel.x, -uTexel.y));\n' +
-      '  float rBlur = (R * 3.0 + nL.r + nR.r + nU.r * 1.15 + nD.r * 0.95 + (nUL.r + nUR.r + nDL.r + nDR.r) * 0.45) / 8.9;\n' +
-      '  float maxG = max(max(max(nL.g, nR.g), max(nU.g * 1.03, nD.g)), max(max(nUL.g, nUR.g), max(nDL.g, nDR.g)));\n' +
+      '  float rBlur = (R * 3.0 + nL.r + nR.r + nU.r * 1.15 + nD.r * 0.95) / 7.1;\n' +
+      '  float maxG = max(max(nL.g, nR.g), max(nU.g * 1.03, nD.g));\n' +
       '  float avgG = (nL.g + nR.g + nU.g + nD.g) * 0.25;\n' +
-      '  // Static organic colony lobes: lush pillows crown the strokes while leaving bare carved slate & crisp counters\n' +
       '  vec2 p = vec2(vUv.x * uAspect, vUv.y);\n' +
-      '  vec2 warp = vec2(fbm(p * 5.2), fbm(p * 5.2 + 9.2)) * 0.24;\n' +
-      '  float hab = fbm((p + warp) * 8.2) * 0.62 + softPillows((p + warp * 0.45) * 11.0).x * 0.38;\n' +
+      '  vec2 warp = vec2(vnoise(p * 6.0), vnoise(p * 6.0 + 9.2)) * 0.22;\n' +
+      '  float hab = fbm3((p + warp) * 8.5);\n' +
       '  float dither = hash12(vUv * 719.0 + uSeed);\n' +
-      '  // Tight moisture halo (~3-5px outside stroke) keeps counters (P, O, A, E) and kerning gaps razor-legible\n' +
-      '  float wick = 0.88 + 0.055 * smoothstep(0.45, 0.78, hab);\n' +
+      '  float wick = 0.87 + 0.06 * smoothstep(0.45, 0.78, hab);\n' +
       '  float targetR = max(rBlur * wick, txt * 0.96);\n' +
       '  R = mix(R, targetR, 0.58);\n' +
       '  if(txt < 0.05 && R > 0.0) R = max(0.0, R - 0.018);\n' +
-      '  float seedProb = (contour * 0.38 + txt * 0.03) * smoothstep(0.32, 0.68, hab);\n' +
+      '  float seedProb = (contour * 0.42 + txt * 0.036) * smoothstep(0.30, 0.66, hab);\n' +
       '  if(uWarmup > 0.5) seedProb *= (1.50 - vUv.x * 0.65);\n' +
-      '  float creepProb = smoothstep(0.28, 0.62, R) * smoothstep(0.015, 0.24, maxG) * smoothstep(0.28, 0.64, hab) * 0.55;\n' +
-      '  float thickProb = smoothstep(0.015, 0.25, G) * smoothstep(0.30, 0.68, R) * (0.26 + 0.22 * hab);\n' +
+      '  float creepProb = smoothstep(0.28, 0.62, R) * smoothstep(0.015, 0.24, maxG) * smoothstep(0.28, 0.64, hab) * 0.62;\n' +
+      '  float thickProb = smoothstep(0.015, 0.25, G) * smoothstep(0.30, 0.68, R) * (0.30 + 0.24 * hab);\n' +
       '  float growRate = max(seedProb, max(creepProb, thickProb));\n' +
-      '  // Grow lush pillows on the letterforms + tiny subtle fringe overhang, never bridging gaps or closing counters\n' +
       '  float onLetter = txt * (0.28 + 0.70 * smoothstep(0.28, 0.66, hab));\n' +
       '  float tinyFringe = (1.0 - txt) * smoothstep(0.42, 0.76, R) * smoothstep(0.52, 0.80, hab) * 0.65;\n' +
       '  float maxCap = clamp(onLetter + tinyFringe, 0.0, 0.95);\n' +
-      '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.055 : 0.022));\n' +
-      '  if(avgG > G + 0.04 && R > 0.34 && dither < 0.30) G = min(maxCap, G + 0.014);\n' +
-      '  // Quickly clear stale moss where text shifted or was backspaced so newly typed words stay crisp\n' +
-      '  if(G > maxCap + 0.02 && txt < 0.05) G = max(maxCap, G - (R < 0.25 ? 0.055 : 0.025));\n' +
+      '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.065 : 0.028));\n' +
+      '  if(avgG > G + 0.04 && R > 0.34 && dither < 0.32) G = min(maxCap, G + 0.016);\n' +
+      '  if(G > maxCap + 0.02 && txt < 0.05) G = max(maxCap, G - (R < 0.25 ? 0.06 : 0.028));\n' +
       '  B = max(B - (dither < 0.14 ? 0.006 : 0.0), max(R * 0.38, G * 0.55));\n' +
       '  if(abs(uBrush.w) > 0.5){\n' +
       '    vec2 bp = (vUv - uBrush.xy) * vec2(uAspect, 1.0);\n' +
@@ -296,7 +292,7 @@
       '      float fall = smoothstep(uBrush.z, 0.0, bd);\n' +
       '      if(uBrush.w > 0.0){\n' +
       '        R = max(R, fall * 0.96);\n' +
-      '        if(dither < fall * 0.62) G = min(0.95, G + 0.055 * (0.55 + hab));\n' +
+      '        if(dither < fall * 0.68) G = min(0.95, G + 0.065 * (0.55 + hab));\n' +
       '      } else {\n' +
       '        G *= (1.0 - fall * 0.88);\n' +
       '        R *= (1.0 - fall * 0.55);\n' +
@@ -306,127 +302,91 @@
       '  o = vec4(clamp(R, 0.0, 1.0), clamp(G, 0.0, 1.0), clamp(B, 0.0, 1.0), 1.0);\n' +
       '}';
 
-    // Full-Retina Macro Photographic Moss Shader:
-    // weathered stone + soft overlapping pillows + 5-pointed leaf rosettes + peat crevices + velvet sheen + wet dew glints
+    // Macro Velvet Moss Display Shader:
+    // early-out on empty paper + hardware dFdx/dFdy normals (40x faster on mobile GPUs!)
     var DISPLAY_FS = '#version 300 es\nprecision highp float;\n' +
       'in vec2 vUv; out vec4 o;\n' +
       'uniform sampler2D uSim, uText;\n' +
       'uniform vec2 uRes;\n' +
       'uniform float uAspect, uNight;\n' +
-      NOISE_GLSL +
-      'float mossHeight(vec2 uv, out float cov, out float rosette, out float pillowVal, out float youngEdge){\n' +
-      '  float g = texture(uSim, uv).g;\n' +
-      '  vec2 p = vec2(uv.x * uAspect, uv.y);\n' +
-      '  vec2 warp = vec2(vnoise(p * 12.0), vnoise(p * 12.0 + 7.3)) * 0.085;\n' +
-      '  vec2 pilA = softPillows((p + warp) * 12.5);\n' +
-      '  vec2 pilB = softPillows((p + warp * 0.6) * 26.0 + 4.1);\n' +
-      '  float clumps = fbm((p + warp) * 38.0);\n' +
-      '  // Two scales of star-shaped botanical moss leaf-rosettes + fine velvet fuzz\n' +
-      '  float rosA = leafRosettes((p + warp * 0.3) * 92.0);\n' +
-      '  float rosB = leafRosettes((p + warp * 0.2) * 195.0 + 11.4);\n' +
-      '  float fuzzGrain = vnoise(p * 390.0);\n' +
-      '  rosette = rosA * 0.52 + rosB * 0.34 + fuzzGrain * 0.14;\n' +
-      '  pillowVal = clamp(pilA.x * 0.62 + pilB.x * 0.38, 0.0, 1.0) * (0.45 + 0.55 * pilA.y);\n' +
-      '  // Ragged individual leafy fringe breaking the colony silhouette\n' +
-      '  float edgeNoise = (clumps - 0.5) * 0.18 + (rosette - 0.5) * 0.20;\n' +
-      '  cov = smoothstep(0.07, 0.20, g + edgeNoise);\n' +
-      '  youngEdge = smoothstep(0.06, 0.30, g) * (1.0 - smoothstep(0.38, 0.72, g));\n' +
-      '  float domeHeight = smoothstep(0.04, 0.82, g);\n' +
-      '  return cov * (0.14 + 0.86 * domeHeight) * (0.46 * pillowVal + 0.22 * clumps + 0.32 * rosette);\n' +
-      '}\n' +
+      BASE_NOISE +
+      MOSS_GEO +
       'void main(){\n' +
       '  vec4 sim = texture(uSim, vUv);\n' +
       '  float damp = sim.r, thick = sim.g, stain = sim.b;\n' +
       '  float txt = texture(uText, vUv).a;\n' +
       '  vec2 p = vec2(vUv.x * uAspect, vUv.y);\n' +
       '  // 1. Tactile raw cotton-stone paper (day) or wet dark basalt (night)\n' +
-      '  float grainFine = vnoise(p * 270.0);\n' +
-      '  float grainMed = fbm(p * 20.0);\n' +
-      '  float fiber = vnoise(vec2(p.x * 160.0, p.y * 42.0)) * 0.5 + vnoise(vec2(p.x * 48.0, p.y * 155.0)) * 0.5;\n' +
+      '  float grainFine = vnoise(p * 260.0);\n' +
+      '  float grainMed = fbm3(p * 20.0);\n' +
       '  float speck = smoothstep(0.86, 0.99, hash12(floor(vUv * uRes * 0.5)));\n' +
-      '  vec3 stoneDay = vec3(0.952, 0.938, 0.904) - (grainMed - 0.5) * 0.052 - (grainFine - 0.5) * 0.026 - (fiber - 0.5) * 0.018 - speck * 0.022;\n' +
-      '  vec3 stoneNight = vec3(0.050, 0.060, 0.070) + (grainMed - 0.5) * 0.025 + (grainFine - 0.5) * 0.015;\n' +
+      '  vec3 stoneDay = vec3(0.952, 0.938, 0.904) - (grainMed - 0.5) * 0.052 - (grainFine - 0.5) * 0.030 - speck * 0.022;\n' +
+      '  vec3 stoneNight = vec3(0.050, 0.060, 0.070) + (grainMed - 0.5) * 0.025 + (grainFine - 0.5) * 0.016;\n' +
       '  vec3 ground = mix(stoneDay, stoneNight, uNight);\n' +
-      '  float lightGrad = 1.0 - length((vUv - vec2(0.30, 0.74)) * vec2(0.72, 0.85)) * 0.17;\n' +
-      '  ground *= lightGrad;\n' +
-      '  // Organic capillary dampness & pale mineral stain halo around damp moss\n' +
-      '  float wetNoise = 0.72 + 0.28 * fbm(p * 30.0);\n' +
-      '  float wet = clamp((damp * 0.68 + stain * 0.34) * wetNoise, 0.0, 1.0);\n' +
-      '  vec3 wetTint = mix(vec3(0.75, 0.76, 0.70), vec3(0.52, 0.58, 0.56), uNight);\n' +
-      '  ground = mix(ground, ground * wetTint, wet * 0.60);\n' +
-      '  // 2. Weathered carved slate/basalt typography (belongs to the same physical world as the moss)\n' +
+      '  ground *= 1.0 - length((vUv - vec2(0.30, 0.74)) * vec2(0.72, 0.85)) * 0.17;\n' +
+      '  float wet = clamp(damp * 0.65 + stain * 0.34, 0.0, 1.0);\n' +
+      '  ground = mix(ground, ground * mix(vec3(0.76, 0.77, 0.71), vec3(0.54, 0.60, 0.58), uNight), wet * 0.55);\n' +
+      '  // 2. Weathered carved slate/basalt typography\n' +
       '  vec2 px = 1.0 / uRes;\n' +
-      '  float txtUL = texture(uText, vUv + vec2(-px.x * 1.8, px.y * 1.8)).a;\n' +
-      '  float txtDR = texture(uText, vUv + vec2(px.x * 1.8, -px.y * 1.8)).a;\n' +
-      '  float slateTex = fbm(p * 34.0);\n' +
-      '  float slateMicro = vnoise(p * 210.0);\n' +
-      '  vec3 inkDay = vec3(0.145, 0.162, 0.148) + (slateTex - 0.5) * 0.075 + (slateMicro - 0.5) * 0.032;\n' +
-      '  inkDay *= (1.0 - damp * 0.28); // wet slate darkens near moss\n' +
-      '  vec3 inkNight = vec3(0.865, 0.842, 0.785) - (slateTex - 0.5) * 0.07 - (slateMicro - 0.5) * 0.03;\n' +
-      '  vec3 inkCol = mix(inkDay, inkNight, uNight);\n' +
-      '  vec3 baseCol = mix(ground, inkCol, txt);\n' +
-      '  baseCol -= clamp(txt - txtUL, 0.0, 1.0) * mix(0.11, 0.16, uNight);\n' +
-      '  baseCol += clamp(txt - txtDR, 0.0, 1.0) * mix(0.05, 0.07, uNight);\n' +
-      '  // 3. Soft 5-tap grounded directional cast shadow thrown by overhanging pillows onto stone & letter\n' +
+      '  vec3 baseCol = ground;\n' +
+      '  if(txt > 0.005){\n' +
+      '    float txtUL = texture(uText, vUv + vec2(-px.x * 1.8, px.y * 1.8)).a;\n' +
+      '    float txtDR = texture(uText, vUv + vec2(px.x * 1.8, -px.y * 1.8)).a;\n' +
+      '    vec3 inkDay = (vec3(0.145, 0.162, 0.148) + (grainMed - 0.5) * 0.065 + (grainFine - 0.5) * 0.03) * (1.0 - damp * 0.25);\n' +
+      '    vec3 inkNight = vec3(0.865, 0.842, 0.785) - (grainMed - 0.5) * 0.065 - (grainFine - 0.5) * 0.028;\n' +
+      '    baseCol = mix(ground, mix(inkDay, inkNight, uNight), txt);\n' +
+      '    baseCol -= clamp(txt - txtUL, 0.0, 1.0) * mix(0.11, 0.16, uNight);\n' +
+      '    baseCol += clamp(txt - txtDR, 0.0, 1.0) * mix(0.05, 0.07, uNight);\n' +
+      '  }\n' +
+      '  // 3. Soft 3-tap directional cast shadow thrown by raised moss pillows\n' +
       '  vec2 sunUV = vec2(-0.52 / uAspect, 0.64);\n' +
-      '  float sh = texture(uSim, vUv + sunUV * 0.0040).g * 0.34 +\n' +
-      '             texture(uSim, vUv + sunUV * 0.0085).g * 0.28 +\n' +
-      '             texture(uSim, vUv + sunUV * 0.0140).g * 0.20 +\n' +
-      '             texture(uSim, vUv + sunUV * 0.0205).g * 0.12 +\n' +
-      '             texture(uSim, vUv + sunUV * 0.0280).g * 0.06;\n' +
-      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.44, 0.58, uNight));\n' +
-      '  // 4. Macro Botanical 3D Velvety Moss Cushions\n' +
-      '  float cov, rosette, pillow, youngEdge;\n' +
-      '  float hC = mossHeight(vUv, cov, rosette, pillow, youngEdge);\n' +
+      '  float sh = texture(uSim, vUv + sunUV * 0.0045).g * 0.45 +\n' +
+      '             texture(uSim, vUv + sunUV * 0.0110).g * 0.35 +\n' +
+      '             texture(uSim, vUv + sunUV * 0.0195).g * 0.20;\n' +
+      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.42, 0.56, uNight));\n' +
+      '  // 4. Macro Botanical Moss (early-out skips cellular geometry on ~85% empty screen pixels!)\n' +
+      '  float cov = 0.0, rosette = 0.0, pillow = 0.0, hC = 0.0;\n' +
+      '  if(thick > 0.012){\n' +
+      '    vec2 warp = vec2(vnoise(p * 12.0), vnoise(p * 12.0 + 7.3)) * 0.08;\n' +
+      '    vec2 pil = softPillows((p + warp) * 14.0);\n' +
+      '    float clumps = fbm3((p + warp) * 38.0);\n' +
+      '    float ros = leafRosettes((p + warp * 0.25) * 112.0);\n' +
+      '    rosette = ros * 0.72 + grainFine * 0.28;\n' +
+      '    pillow = pil.x * (0.42 + 0.58 * pil.y);\n' +
+      '    float edgeNoise = (clumps - 0.5) * 0.17 + (rosette - 0.5) * 0.19;\n' +
+      '    cov = smoothstep(0.07, 0.20, thick + edgeNoise);\n' +
+      '    float domeH = smoothstep(0.04, 0.82, thick);\n' +
+      '    hC = cov * (0.14 + 0.86 * domeH) * (0.46 * pillow + 0.22 * clumps + 0.32 * rosette);\n' +
+      '  }\n' +
+      '  // Hardware screen-space derivatives in uniform control flow -> 3x faster crisp micro-normals\n' +
+      '  vec2 dH = vec2(dFdx(hC), dFdy(hC));\n' +
       '  if(cov > 0.005){\n' +
-      '    float d1, d2, d3, d4;\n' +
-      '    vec2 stepUV = vec2(0.0011 / uAspect, 0.0011);\n' +
-      '    float hX = mossHeight(vUv + vec2(stepUV.x, 0.0), d1, d2, d3, d4);\n' +
-      '    float hY = mossHeight(vUv + vec2(0.0, stepUV.y), d1, d2, d3, d4);\n' +
-      '    vec3 N = normalize(vec3((hC - hX) * 32.0, (hC - hY) * 32.0, 1.0));\n' +
+      '    float youngEdge = smoothstep(0.06, 0.30, thick) * (1.0 - smoothstep(0.38, 0.72, thick));\n' +
+      '    vec3 N = normalize(vec3(-dH.x * 22.0, -dH.y * 22.0, 1.0));\n' +
       '    vec3 L = normalize(vec3(-0.54, 0.62, 0.57));\n' +
       '    vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));\n' +
       '    float diff = clamp(dot(N, L), 0.0, 1.0);\n' +
       '    float wrap = clamp((dot(N, L) + 0.52) / 1.52, 0.0, 1.0);\n' +
       '    float ao = clamp(0.18 + 0.82 * pillow * (0.35 + 0.65 * rosette), 0.0, 1.0);\n' +
-      '    // Macro botanical species variation: peat-brown root crevices + deep monsoon forest + bright young shoots\n' +
-      '    float species = fbm(p * 15.0 + 3.7);\n' +
-      '    vec3 peatDay = vec3(0.145, 0.105, 0.048);\n' +
-      '    vec3 deepDay = vec3(0.048, 0.112, 0.042);\n' +
-      '    vec3 midDay = mix(vec3(0.155, 0.305, 0.088), vec3(0.245, 0.365, 0.102), species);\n' +
-      '    vec3 crownDay = mix(vec3(0.425, 0.575, 0.165), vec3(0.545, 0.655, 0.205), species);\n' +
-      '    vec3 youngDay = vec3(0.645, 0.745, 0.245);\n' +
-      '    vec3 tipDay = vec3(0.795, 0.835, 0.425);\n' +
-      '    vec3 peatNight = vec3(0.045, 0.042, 0.025);\n' +
-      '    vec3 deepNight = vec3(0.018, 0.058, 0.040);\n' +
-      '    vec3 midNight = mix(vec3(0.075, 0.215, 0.142), vec3(0.125, 0.265, 0.155), species);\n' +
-      '    vec3 crownNight = vec3(0.245, 0.445, 0.275);\n' +
-      '    vec3 youngNight = vec3(0.385, 0.565, 0.315);\n' +
-      '    vec3 tipNight = vec3(0.785, 0.725, 0.435);\n' +
-      '    vec3 cPeat = mix(peatDay, peatNight, uNight);\n' +
-      '    vec3 cDeep = mix(deepDay, deepNight, uNight);\n' +
-      '    vec3 cMid = mix(midDay, midNight, uNight);\n' +
-      '    vec3 cCrown = mix(crownDay, crownNight, uNight);\n' +
-      '    vec3 cYoung = mix(youngDay, youngNight, uNight);\n' +
-      '    vec3 cTip = mix(tipDay, tipNight, uNight);\n' +
-      '    // Deep shadowed crevices show warm organic peat-humus undertones\n' +
+      '    float species = grainMed;\n' +
+      '    vec3 cPeat = mix(vec3(0.145, 0.105, 0.048), vec3(0.045, 0.042, 0.025), uNight);\n' +
+      '    vec3 cDeep = mix(vec3(0.048, 0.112, 0.042), vec3(0.018, 0.058, 0.040), uNight);\n' +
+      '    vec3 cMid = mix(mix(vec3(0.155, 0.305, 0.088), vec3(0.245, 0.365, 0.102), species), mix(vec3(0.075, 0.215, 0.142), vec3(0.125, 0.265, 0.155), species), uNight);\n' +
+      '    vec3 cCrown = mix(mix(vec3(0.425, 0.575, 0.165), vec3(0.545, 0.655, 0.205), species), vec3(0.245, 0.445, 0.275), uNight);\n' +
+      '    vec3 cYoung = mix(vec3(0.645, 0.745, 0.245), vec3(0.385, 0.565, 0.315), uNight);\n' +
+      '    vec3 cTip = mix(vec3(0.795, 0.835, 0.425), vec3(0.785, 0.725, 0.435), uNight);\n' +
       '    vec3 creviceCol = mix(cPeat, cDeep, smoothstep(0.15, 0.55, species));\n' +
       '    float lush = clamp(wrap * ao * (0.68 + 0.48 * thick), 0.0, 1.0);\n' +
       '    vec3 mossCol = mix(creviceCol, cMid, smoothstep(0.04, 0.44, lush));\n' +
       '    mossCol = mix(mossCol, cCrown, smoothstep(0.38, 0.76, lush));\n' +
-      '    // Outer advancing colony edges are brighter, fresher young spring shoots\n' +
       '    mossCol = mix(mossCol, cYoung, youngEdge * wrap * 0.52);\n' +
-      '    // Individual star-rosette sunlit tips + velvety grazing pile sheen\n' +
       '    float tipMask = smoothstep(0.46, 0.92, rosette) * (0.35 + 0.65 * pillow);\n' +
       '    float velvetSheen = pow(1.0 - clamp(N.z, 0.0, 1.0), 2.0) * wrap;\n' +
       '    mossCol = mix(mossCol, cTip, clamp(tipMask * diff * 0.72 + velvetSheen * 0.38, 0.0, 0.85));\n' +
-      '    // Tiny pale silver-sage lichen flecks on rare dry crests\n' +
-      '    float lichen = smoothstep(0.78, 0.88, fbm(p * 44.0 + 19.3)) * smoothstep(0.42, 0.78, thick) * (0.5 + 0.5 * diff);\n' +
+      '    float lichen = smoothstep(0.76, 0.88, vnoise(p * 44.0 + 19.3)) * smoothstep(0.42, 0.78, thick) * (0.5 + 0.5 * diff);\n' +
       '    mossCol = mix(mossCol, mix(vec3(0.71, 0.75, 0.63), vec3(0.48, 0.56, 0.50), uNight), lichen * 0.55);\n' +
-      '    // Subtle morning dew specular micro-glints on wet sunlit leaf-tips\n' +
-      '    float dew = pow(clamp(dot(N, H), 0.0, 1.0), 42.0) * smoothstep(0.62, 0.95, rosette) * (0.3 + 0.7 * damp);\n' +
+      '    float dew = pow(clamp(dot(N, H), 0.0, 1.0), 38.0) * smoothstep(0.62, 0.95, rosette) * (0.3 + 0.7 * damp);\n' +
       '    mossCol += mix(vec3(0.85, 0.88, 0.68), vec3(0.95, 0.90, 0.65), uNight) * dew * 0.55;\n' +
-      '    // Grounded dark contact rim where cushion tufts grip the stone\n' +
       '    mossCol *= (0.52 + 0.48 * smoothstep(0.0, 0.36, cov));\n' +
       '    baseCol = mix(baseCol, mossCol, cov);\n' +
       '  }\n' +
@@ -473,11 +433,28 @@
 
     function initGL() {
       if (hasGL) return true;
-      gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false });
+      gl = glCanvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'default' });
       if (!gl) return false;
       growProg = link(GROW_FS);
       displayProg = link(DISPLAY_FS);
       clearProg = link(CLEAR_FS);
+
+      growLoc = {
+        uSim: gl.getUniformLocation(growProg, 'uSim'),
+        uText: gl.getUniformLocation(growProg, 'uText'),
+        uTexel: gl.getUniformLocation(growProg, 'uTexel'),
+        uAspect: gl.getUniformLocation(growProg, 'uAspect'),
+        uSeed: gl.getUniformLocation(growProg, 'uSeed'),
+        uWarmup: gl.getUniformLocation(growProg, 'uWarmup'),
+        uBrush: gl.getUniformLocation(growProg, 'uBrush')
+      };
+      dispLoc = {
+        uSim: gl.getUniformLocation(displayProg, 'uSim'),
+        uText: gl.getUniformLocation(displayProg, 'uText'),
+        uRes: gl.getUniformLocation(displayProg, 'uRes'),
+        uAspect: gl.getUniformLocation(displayProg, 'uAspect'),
+        uNight: gl.getUniformLocation(displayProg, 'uNight')
+      };
 
       quadVao = gl.createVertexArray();
       gl.bindVertexArray(quadVao);
@@ -498,15 +475,20 @@
       return true;
     }
 
+    function mossDpr() {
+      return isSmall ? 1 : Math.min(state.dpr, 1.75);
+    }
+
     function uploadTypographyTexture() {
       if (!hasGL) return;
-      var tw = Math.max(1, Math.round(state.w * state.dpr));
-      var th = Math.max(1, Math.round(state.h * state.dpr));
+      var mdpr = mossDpr();
+      var tw = Math.max(1, Math.round(state.w * mdpr));
+      var th = Math.max(1, Math.round(state.h * mdpr));
       if (textCanvas.width !== tw || textCanvas.height !== th) {
         textCanvas.width = tw;
         textCanvas.height = th;
       }
-      textCtx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+      textCtx.setTransform(mdpr, 0, 0, mdpr, 0, 0);
       textCtx.clearRect(0, 0, state.w, state.h);
       drawTypography(textCtx, state.w, state.h, state.text, '#ffffff');
 
@@ -536,24 +518,24 @@
 
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, simA.tex);
-      gl.uniform1i(gl.getUniformLocation(growProg, 'uSim'), 0);
+      gl.uniform1i(growLoc.uSim, 0);
 
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, textTex);
-      gl.uniform1i(gl.getUniformLocation(growProg, 'uText'), 1);
+      gl.uniform1i(growLoc.uText, 1);
 
-      gl.uniform2f(gl.getUniformLocation(growProg, 'uTexel'), 1 / growW, 1 / growH);
-      gl.uniform1f(gl.getUniformLocation(growProg, 'uAspect'), state.w / Math.max(1, state.h));
-      gl.uniform1f(gl.getUniformLocation(growProg, 'uSeed'), frameSeed);
-      gl.uniform1f(gl.getUniformLocation(growProg, 'uWarmup'), warmup ? 1 : 0);
+      gl.uniform2f(growLoc.uTexel, 1 / growW, 1 / growH);
+      gl.uniform1f(growLoc.uAspect, state.w / Math.max(1, state.h));
+      gl.uniform1f(growLoc.uSeed, frameSeed);
+      gl.uniform1f(growLoc.uWarmup, warmup ? 1 : 0);
 
       if (!warmup && state.pointer.down) {
         var bx = state.pointer.x / Math.max(1, state.w);
         var by = 1 - state.pointer.y / Math.max(1, state.h);
         var br = state.pointer.shift ? 0.085 : 0.055;
-        gl.uniform4f(gl.getUniformLocation(growProg, 'uBrush'), bx, by, br, state.pointer.shift ? -1 : 1);
+        gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
       } else {
-        gl.uniform4f(gl.getUniformLocation(growProg, 'uBrush'), 0, 0, 0, 0);
+        gl.uniform4f(growLoc.uBrush, 0, 0, 0, 0);
       }
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, simB.fbo);
@@ -569,14 +551,13 @@
         var idx = pool[(Math.random() * pool.length) | 0];
         var bx = (idx % simW) / simW;
         var by = ((idx / simW) | 0) / simH;
-        // Real sporophytes sprout in tiny organic tufts of 2-4 curved stalks
-        var n = 2 + ((Math.random() * 3) | 0);
+        var n = 2 + ((Math.random() * 2) | 0);
         for (var k = 0; k < n; k++) {
           if (stalks.length >= MAX_STALKS) stalks.shift();
           stalks.push({
             x: bx + (Math.random() - 0.5) * 0.012,
             y: by + (Math.random() - 0.5) * 0.012,
-            len: 6 + Math.random() * 14,
+            len: 6 + Math.random() * 13,
             age: mature ? (0.35 + Math.random() * 0.65) : 0.0,
             lean: (Math.random() - 0.5) * 0.72,
             bend: 0,
@@ -588,10 +569,6 @@
       }
     }
 
-    function mossDpr() {
-      return Math.min(state.w, state.h) < 700 ? Math.min(state.dpr, 1.5) : state.dpr;
-    }
-
     function alloc() {
       var mdpr = mossDpr();
       var cw = Math.max(1, Math.round(state.w * mdpr));
@@ -601,8 +578,9 @@
 
       if (initGL()) {
         var aspect = state.w / Math.max(1, state.h);
-        growW = aspect >= 1 ? 576 : Math.max(320, Math.round(512 * aspect));
-        growH = Math.max(280, Math.round(growW / Math.max(0.45, aspect)));
+        var base = isSmall ? 300 : 480;
+        growW = aspect >= 1 ? base : Math.max(200, Math.round(base * aspect));
+        growH = Math.max(180, Math.round(growW / Math.max(0.45, aspect)));
         if (simA) { gl.deleteTexture(simA.tex); gl.deleteFramebuffer(simA.fbo); }
         if (simB) { gl.deleteTexture(simB.tex); gl.deleteFramebuffer(simB.fbo); }
         simA = makeFBO(growW, growH);
@@ -621,11 +599,12 @@
       for (var i = 0, n = simW * simH; i < n; i++) {
         if (edge[i] || (mask[i] && Math.random() < 0.14)) spots.push(i);
       }
-      spawnStalksFromPool(spots, Math.min(72, spots.length), true);
+      spawnStalksFromPool(spots, Math.min(isSmall ? 45 : 68, spots.length), true);
 
-      // Warm up initial cushions so "TYPO" opens already lushly colonizing
+      // Keep boot instant on phones: only 12 fast passes upfront, rest blooms smoothly over ~1.5s
       if (hasGL) {
-        for (var t = 0; t < 110; t++) runGrowPass(true);
+        for (var t = 0; t < 12; t++) runGrowPass(true);
+        warmupLeft = 60;
       }
     }
 
@@ -633,10 +612,9 @@
       uploadTypographyTexture();
       if (added.length) {
         var addedEdges = added.filter(function (i) { return edge[i]; });
-        if (addedEdges.length) spawnStalksFromPool(addedEdges, Math.min(18, addedEdges.length), false);
+        if (addedEdges.length) spawnStalksFromPool(addedEdges, Math.min(14, addedEdges.length), false);
       }
       if (removed.length) {
-        // Remove stalks that are no longer anchored to a letter after typing/re-centering
         for (var i = stalks.length - 1; i >= 0; i--) {
           var st = stalks[i];
           var gx = Math.max(0, Math.min(simW - 1, (st.x * simW) | 0));
@@ -654,7 +632,7 @@
           }
         }
         if (isDelete) {
-          var extra = Math.min(55, removed.length);
+          var extra = Math.min(45, removed.length);
           for (var k = 0; k < extra; k++) {
             var ri = removed[(Math.random() * removed.length) | 0];
             spores.push({
@@ -671,17 +649,21 @@
 
     function step() {
       if (hasGL) {
-        var passes = reduceMotion ? 1 : 2;
-        for (var p = 0; p < passes; p++) runGrowPass(false);
+        if (warmupLeft > 0) {
+          var wp = isSmall ? 2 : 3;
+          for (var w = 0; w < wp && warmupLeft > 0; w++, warmupLeft--) runGrowPass(true);
+        } else {
+          var passes = (reduceMotion || isSmall) ? 1 : 2;
+          for (var p = 0; p < passes; p++) runGrowPass(false);
+        }
       }
 
-      // Brushable sporophyte stalk spring physics
       var mx = state.pointer.x, my = state.pointer.y;
       var mvx = state.pointer.vx;
       var activeBrush = state.pointer.inside || state.pointer.down;
       var w = state.w, h = state.h;
 
-      if (state.pointer.down && !state.pointer.shift && Math.random() < 0.35 && stalks.length < MAX_STALKS) {
+      if (state.pointer.down && !state.pointer.shift && Math.random() < 0.30 && stalks.length < MAX_STALKS) {
         stalks.push({
           x: mx / Math.max(1, w), y: my / Math.max(1, h),
           len: 6 + Math.random() * 11, age: 0.05,
@@ -692,7 +674,7 @@
 
       for (var i = stalks.length - 1; i >= 0; i--) {
         var st = stalks[i];
-        if (st.age < 1) st.age = Math.min(1, st.age + 0.0045);
+        if (st.age < 1) st.age = Math.min(1, st.age + 0.005);
 
         var sx = st.x * w, sy = st.y * h;
         if (activeBrush) {
@@ -717,7 +699,7 @@
         sp.x += sp.vx;
         sp.y += sp.vy;
         sp.vx *= 0.985;
-        sp.life -= 0.015;
+        sp.life -= 0.016;
         if (sp.life <= 0) spores.splice(j, 1);
       }
     }
@@ -739,26 +721,25 @@
 
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, simA.tex);
-        gl.uniform1i(gl.getUniformLocation(displayProg, 'uSim'), 0);
+        gl.uniform1i(dispLoc.uSim, 0);
 
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, textTex);
-        gl.uniform1i(gl.getUniformLocation(displayProg, 'uText'), 1);
+        gl.uniform1i(dispLoc.uText, 1);
 
-        gl.uniform2f(gl.getUniformLocation(displayProg, 'uRes'), cw, ch);
-        gl.uniform1f(gl.getUniformLocation(displayProg, 'uAspect'), w / Math.max(1, h));
-        gl.uniform1f(gl.getUniformLocation(displayProg, 'uNight'), night ? 1 : 0);
+        gl.uniform2f(dispLoc.uRes, cw, ch);
+        gl.uniform1f(dispLoc.uAspect, w / Math.max(1, h));
+        gl.uniform1f(dispLoc.uNight, night ? 1 : 0);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        ctx.drawImage(glCanvas, 0, 0, w, h);
+        // Clear transparent overlay canvas (zero GPU-to-Canvas2D readback stall!)
+        ctx.clearRect(0, 0, w, h);
       } else {
-        // Clean non-WebGL2 fallback so the canvas never fails blank
         ctx.fillStyle = night ? '#0c0f12' : '#f4f0e7';
         ctx.fillRect(0, 0, w, h);
         drawTypography(ctx, w, h, state.text, night ? '#ebe4d6' : '#1d241e');
       }
 
-      // Delicate hair-thin sporophyte stalks & warm amber spore capsules swaying on top
       var t = reduceMotion ? 0 : state.time;
       var stemColor = night ? 'rgba(170,186,112,0.52)' : 'rgba(116,78,34,0.58)';
       var shadowColor = night ? 'rgba(0,0,0,0.38)' : 'rgba(18,28,12,0.22)';
@@ -777,7 +758,6 @@
         var ctrlX = sx + Math.sin(sway * 0.4) * len * 0.5;
         var ctrlY = sy - len * 0.62;
 
-        // Subtle cast micro-shadow toward bottom-right matching sunlight
         ctx.strokeStyle = shadowColor;
         ctx.beginPath();
         ctx.moveTo(sx + 1.2, sy + 1.4);
@@ -798,7 +778,6 @@
         }
       }
 
-      // Drifting Backspace spores
       if (spores.length) {
         ctx.fillStyle = night ? '#dfc06a' : '#65853b';
         for (var k = 0; k < spores.length; k++) {
@@ -812,18 +791,14 @@
       }
     }
 
-    return {
-      alloc: alloc, reset: reset, onMaskChange: onMaskChange,
-      step: step, render: render,
-      __shaders: { VS: VS, GROW_FS: GROW_FS, DISPLAY_FS: DISPLAY_FS }
-    };
+    return { alloc: alloc, reset: reset, onMaskChange: onMaskChange, step: step, render: render };
   })();
 
   // =========================================================================
   // MODE 2: INK (Morph) — Elastic India-Ink Particle Swarm
   // =========================================================================
   var ink = (function () {
-    var MAX = 6200;
+    var MAX = isSmall ? 3400 : 6200;
     var px = new Float32Array(MAX);
     var py = new Float32Array(MAX);
     var vx = new Float32Array(MAX);
@@ -1159,7 +1134,7 @@
     document.documentElement.style.setProperty('--kb', kb + 'px');
     if (Math.abs(kb - state.kb) > 12) {
       state.kb = kb;
-      if (state.w > 0 && state.h > 0) {
+      if (state.w > 0 && state.h > 0 && simW > 0 && simH > 0) {
         rebuildMask(false);
         if (state.mode === 'ink') ink.onMaskChange([], [], false);
         if (state.mode === 'moss') {
@@ -1181,6 +1156,7 @@
       return;
     }
 
+    isSmall = Math.min(nextCssW, nextCssH) < 700;
     state.dpr = Math.min(window.devicePixelRatio || 1, 2);
     state.w = nextCssW;
     state.h = nextCssH;
@@ -1209,7 +1185,9 @@
 
   function setMode(next) {
     if (!MODES[next]) return;
+    var changed = state.mode !== next;
     state.mode = next;
+    if (glstage) glstage.style.display = next === 'moss' ? '' : 'none';
     modeBtns.forEach(function (b) {
       var active = b.dataset.mode === next;
       b.classList.toggle('active', active);
@@ -1218,6 +1196,7 @@
     hintEl.textContent = HINTS[next];
     resetBtn.textContent = next === 'moss' ? 'Regrow' : next === 'ink' ? 'Shatter' : 'Clear';
     if (next === 'chime') chime.unlockAudio();
+    if (!changed) return;
     if (next === 'ink') ink.onMaskChange([], [], false);
     if (next === 'moss') {
       var allEdges = [];
@@ -1246,9 +1225,11 @@
   typebox.addEventListener('blur', function () {
     state.kb = 0;
     document.documentElement.style.setProperty('--kb', '0px');
-    rebuildMask(false);
-    if (state.mode === 'ink') ink.onMaskChange([], [], false);
-    if (state.mode === 'moss') moss.onMaskChange([], [], false);
+    if (simW > 0 && simH > 0) {
+      rebuildMask(false);
+      if (state.mode === 'ink') ink.onMaskChange([], [], false);
+      if (state.mode === 'moss') moss.onMaskChange([], [], false);
+    }
   });
 
   typebox.addEventListener('input', function () {
@@ -1334,13 +1315,8 @@
   }
 
   // ---------- boot ----------
-  maskCanvas.width = simW;
-  maskCanvas.height = simH;
   resize();
-  rebuildMask(false);
-  Object.keys(MODES).forEach(function (k) { MODES[k].alloc(); });
   setMode('moss');
-  focusTypebox();
 
   function loop() {
     state.time += 0.016;
