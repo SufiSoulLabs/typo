@@ -51,17 +51,16 @@ body {
 .sr-input {
   position: fixed;
   left: 0;
-  top: 40%;
+  top: 0;
   width: 1px;
   height: 1px;
   font-size: 16px;
   border: 0;
   padding: 0;
-  opacity: 0;
+  opacity: 0.01;
   color: transparent;
   background: transparent;
   caret-color: transparent;
-  pointer-events: none;
   z-index: 1;
 }
 

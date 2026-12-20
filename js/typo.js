@@ -1162,9 +1162,9 @@
   function resize() {
     var nextCssW = window.innerWidth;
     var nextCssH = window.innerHeight;
-    // On mobile, opening the software keyboard shrinks innerHeight without changing width;
-    // skip reallocating/resetting simulations when only keyboard height changed while typing.
-    if (state.w === nextCssW && document.activeElement === typebox && Math.abs(state.h - nextCssH) > 80) {
+    // On mobile, address bar show/hide and keyboard open/close change innerHeight while width stays fixed;
+    // never reallocate/wipe painted moss or running sims when only vertical chrome height shifts.
+    if (state.w > 0 && Math.abs(state.w - nextCssW) < 4 && Math.min(nextCssW, nextCssH) < 700) {
       syncKeyboardOffset();
       return;
     }
@@ -1356,7 +1356,7 @@
   // ---------- boot ----------
   resize();
   setMode('moss');
-  focusTypebox(false);
+  if (!isSmall) focusTypebox(false);
 
   function loop() {
     state.time += 0.016;
