@@ -9,6 +9,7 @@
   var ctx = canvas.getContext('2d', { alpha: true });
   var glstage = document.getElementById('glstage');
   var typebox = document.getElementById('typebox');
+  var nextBtn = document.getElementById('nextBtn');
   var nightBtn = document.getElementById('nightBtn');
   var resetBtn = document.getElementById('resetBtn');
   var hintEl = document.getElementById('hint');
@@ -19,9 +20,10 @@
 
   // ---------- shared state ----------
   var state = {
-    text: (typebox.value || 'TYPO').toUpperCase(),
-    prevTextLen: (typebox.value || 'TYPO').length,
+    text: (typebox.value || '').toUpperCase(),
+    prevTextLen: (typebox.value || '').length,
     lastChar: '',
+    layoutRef: '',
     mode: 'moss',
     night: document.documentElement.classList.contains('night'),
     playing: false,
@@ -31,9 +33,9 @@
   };
 
   var HINTS = {
-    moss: 'Type anywhere · Drag to paint moss · Move to shift light · Shift-drag to scrape',
-    ink: 'Type anywhere · Sweep cursor for wind · Backspace bursts to smoke',
-    chime: 'Type to play notes · Click to drop marbles · Backspace frees trapped balls'
+    moss: 'Watch it write · Drag to paint moss · Type your own · Share URL to send a poem',
+    ink: 'Watch it write · Sweep for wind · Type your own · Share URL to send a poem',
+    chime: 'Watch it sing · Click for marbles · Type your own · Share URL to send a poem'
   };
 
   function markPlaying() {
@@ -549,6 +551,8 @@
   var halo = new Float32Array(1);
   var haloTmp = new Float32Array(1);
 
+  var FONT_FAMILY = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif';
+
   function getLines(str) {
     var raw = (str || '').replace(/\r/g, '').split('\n').slice(0, 3);
     if (!raw.length || raw.every(function (l) { return !l.trim(); })) return [''];
@@ -557,40 +561,67 @@
 
   function computeTypeLayout(targetCtx, w, h, text) {
     var lines = getLines(text);
+    var refLines = state.layoutRef ? getLines(state.layoutRef) : lines;
     var longest = '';
-    for (var i = 0; i < lines.length; i++) {
-      if (lines[i].length > longest.length) longest = lines[i];
+    for (var i = 0; i < refLines.length; i++) {
+      if (refLines[i].length > longest.length) longest = refLines[i];
     }
     var kbFrac = state.h > 0 ? Math.min(0.54, state.kb / state.h) : 0;
     var usableH = h * (1 - kbFrac);
-    if (!longest) return { lines: lines, fontSize: 120, lineHeight: 120, startY: usableH * 0.5 };
+    if (!longest) return { lines: lines, refLines: refLines, fontSize: 96, lineHeight: 104, startY: usableH * 0.5 };
 
     var maxW = w * 0.80;
-    var maxH = usableH * (lines.length === 1 ? 0.54 : 0.60);
+    var maxH = usableH * (refLines.length === 1 ? 0.48 : 0.56);
     var probe = 100;
-    targetCtx.font = '900 ' + probe + 'px "Helvetica Neue", Inter, system-ui, -apple-system, sans-serif';
+    targetCtx.font = '700 ' + probe + 'px ' + FONT_FAMILY;
     var measured = Math.max(1, targetCtx.measureText(longest).width);
     var byW = (maxW / measured) * probe;
-    var byH = maxH / (lines.length * 0.94);
-    var fontSize = Math.max(24, Math.min(byW, byH, Math.min(w, usableH) * 0.44));
-    var lineHeight = fontSize * 0.94;
-    var totalH = lineHeight * lines.length;
+    var byH = maxH / (refLines.length * 1.12);
+    var fontSize = Math.max(22, Math.min(byW, byH, Math.min(w, usableH) * 0.34));
+    var lineHeight = fontSize * 1.12;
+    var totalH = lineHeight * refLines.length;
     var startY = (usableH - totalH) * 0.5 + lineHeight * 0.52;
-    return { lines: lines, fontSize: fontSize, lineHeight: lineHeight, startY: startY };
+    return { lines: lines, refLines: refLines, fontSize: fontSize, lineHeight: lineHeight, startY: startY };
   }
 
   function drawTypography(targetCtx, w, h, text, fillStyle) {
     var layout = computeTypeLayout(targetCtx, w, h, text);
+    if (!text || !text.trim()) return layout;
     targetCtx.save();
     targetCtx.fillStyle = fillStyle;
-    targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
-    targetCtx.font = '900 ' + layout.fontSize + 'px "Helvetica Neue", Inter, system-ui, -apple-system, sans-serif';
-    for (var i = 0; i < layout.lines.length; i++) {
-      targetCtx.fillText(layout.lines[i], w * 0.5, layout.startY + i * layout.lineHeight);
+    targetCtx.font = '700 ' + layout.fontSize + 'px ' + FONT_FAMILY;
+    if (state.layoutRef) {
+      targetCtx.textAlign = 'left';
+      for (var i = 0; i < layout.lines.length; i++) {
+        var refLine = layout.refLines[i] || layout.lines[i];
+        var fullW = targetCtx.measureText(refLine).width;
+        targetCtx.fillText(layout.lines[i], (w - fullW) * 0.5, layout.startY + i * layout.lineHeight);
+      }
+    } else {
+      targetCtx.textAlign = 'center';
+      for (var j = 0; j < layout.lines.length; j++) {
+        targetCtx.fillText(layout.lines[j], w * 0.5, layout.startY + j * layout.lineHeight);
+      }
     }
     targetCtx.restore();
     return layout;
+  }
+
+  // Gallery-grade archival paper (day) / moonlit slate (night) atmospheric backdrop for Ink & Chime
+  function drawGround(targetCtx, w, h, night) {
+    var cx = w * 0.36, cy = h * 0.28;
+    var rad = Math.max(w, h) * 0.92;
+    var g = targetCtx.createRadialGradient(cx, cy, rad * 0.04, w * 0.5, h * 0.5, rad);
+    if (night) {
+      g.addColorStop(0, world.fire > 0.25 ? '#1c1512' : (world.rain > 0.25 ? '#101820' : '#131820'));
+      g.addColorStop(1, '#07090d');
+    } else {
+      g.addColorStop(0, world.fire > 0.25 ? '#faf1e2' : (world.rain > 0.25 ? '#eef2f2' : '#f8f4eb'));
+      g.addColorStop(1, world.fire > 0.25 ? '#ead8be' : (world.rain > 0.25 ? '#dde3e4' : '#e9e2d3'));
+    }
+    targetCtx.fillStyle = g;
+    targetCtx.fillRect(0, 0, w, h);
   }
 
   function boxBlurHalo(src, dst, tmp, w, h, r) {
@@ -1089,9 +1120,9 @@
         for (var k = 0; k < n; k++) {
           if (stalks.length >= MAX_STALKS) stalks.shift();
           stalks.push({
-            x: bx + (Math.random() - 0.5) * 0.012,
-            y: by + (Math.random() - 0.5) * 0.012,
-            len: 6 + Math.random() * 13,
+            x: bx + (Math.random() - 0.5) * (isSmall ? 0.005 : 0.010),
+            y: by + (Math.random() - 0.5) * (isSmall ? 0.004 : 0.010),
+            len: isSmall ? (4 + Math.random() * 6.5) : (6 + Math.random() * 12),
             age: mature ? (0.35 + Math.random() * 0.65) : 0.0,
             lean: (Math.random() - 0.5) * 0.72,
             bend: 0,
@@ -1726,8 +1757,7 @@
 
     function render() {
       var night = state.night;
-      ctx.fillStyle = night ? '#0b0d10' : '#f5f2ea';
-      ctx.fillRect(0, 0, state.w, state.h);
+      drawGround(ctx, state.w, state.h, night);
 
       if (world.fire > 0.25) {
         ctx.strokeStyle = night ? 'rgba(248,176,92,0.88)' : 'rgba(138,44,18,0.88)';
@@ -1915,8 +1945,7 @@
     function render() {
       var night = state.night;
       var w = state.w, h = state.h;
-      ctx.fillStyle = night ? '#0e1013' : '#f5f2ea';
-      ctx.fillRect(0, 0, w, h);
+      drawGround(ctx, w, h, night);
 
       drawTypography(ctx, w, h, state.text, night ? '#efeae0' : '#1d241e');
 
@@ -2079,7 +2108,189 @@
     }
   });
 
+  // ---------- live ghost-poet & shareable poem URLs ----------
+  var POEMS = [
+    'SOFT RAIN\nON QUIET STONE',
+    'WILD MOSS\nREMEMBERS RAIN',
+    'NIGHT FIRE\nDRIFTING UP',
+    'WIND OVER\nSTILL WATER',
+    'FLOAT STILL\nLIKE SMOKE',
+    'A PULSE\nIN THE DARK',
+    'DAWN LIGHT\nWARMS THE MOSS',
+    'ECHO FALLS\nLIKE SILVER',
+    'SUN DRIES\nTHE GREEN',
+    'HEAVY CLOUD\nBEFORE STORM',
+    'BREEZE BENDS\nTHE FERNS',
+    'MOON OVER\nQUIET EARTH',
+    'SHATTER\nTHE STILL!',
+    'WHERE DOES\nTHE WIND GO?',
+    'HEART BEAT\nUNDER STONE',
+    'MIST RISES\nAT DAWN',
+    'BLOOM SLOW\nIN SHADOW',
+    'RING SOFT\nINTO AIR',
+    'WARM ASH\nIN SHADOW',
+    'RAIN SINGS\nON THE ROOF',
+    'QUIET FOREST\nWAKES AT DAWN',
+    'STAR DUST\nFLOATS SLOW',
+    'LOVE BEATS\nLIKE THUNDER',
+    'BREATHE IN\nTHE GREEN'
+  ];
+
+  var hashTimer = null;
+  function syncShareHash(clear) {
+    if (hashTimer) clearTimeout(hashTimer);
+    hashTimer = setTimeout(function () {
+      try {
+        var base = window.location.pathname + window.location.search;
+        if (clear || !state.text.trim()) {
+          window.history.replaceState(null, '', base);
+          return;
+        }
+        var h = '#t=' + encodeURIComponent(state.text) + '&m=' + state.mode + (state.night ? '&n=1' : '');
+        window.history.replaceState(null, '', base + h);
+      } catch (e) {}
+    }, 260);
+  }
+
+  function readShareHash() {
+    var raw = (window.location.hash || '').replace(/^#/, '');
+    if (!raw) return null;
+    var out = { t: '', m: '', n: '' };
+    raw.split('&').forEach(function (pair) {
+      var eq = pair.indexOf('=');
+      if (eq < 0) return;
+      var k = pair.slice(0, eq);
+      var v = pair.slice(eq + 1);
+      try { out[k] = decodeURIComponent(v); } catch (e) {}
+    });
+    return out.t ? out : null;
+  }
+
+  var poet = (function () {
+    var active = false;
+    var holdOnce = false;
+    var timer = null;
+    var deck = [];
+    var deckIdx = 0;
+    var target = '';
+    var phase = 'idle'; // typing | hold | erasing
+
+    function buildDeck() {
+      // Open with one of the strongest atmospheric verses, then shuffle the rest
+      var openers = POEMS.slice(0, 3);
+      var rest = POEMS.slice(3);
+      for (var i = rest.length - 1; i > 0; i--) {
+        var j = (Math.random() * (i + 1)) | 0;
+        var tmp = rest[i]; rest[i] = rest[j]; rest[j] = tmp;
+      }
+      var first = openers[(Math.random() * openers.length) | 0];
+      deck = [first].concat(openers.filter(function (p) { return p !== first; })).concat(rest);
+      deckIdx = 0;
+    }
+
+    function applyText(nextStr, lastChar) {
+      state.lastChar = lastChar || '';
+      state.text = nextStr;
+      typebox.value = nextStr;
+      rebuildMask(true);
+      world.onText(state.text, true, state.lastChar);
+    }
+
+    function clearTimer() {
+      if (timer) { clearTimeout(timer); timer = null; }
+    }
+
+    function stepPoet() {
+      if (!active) return;
+      if (phase === 'typing') {
+        if (state.text.length < target.length) {
+          var ch = target.charAt(state.text.length);
+          var next = state.text + ch;
+          applyText(next, ch);
+          var delay = ch === '\n' ? 420
+            : (ch === '!' || ch === '?' || ch === '.') ? 260
+            : ch === ' ' ? (135 + Math.random() * 65)
+            : (90 + Math.random() * 65);
+          timer = setTimeout(stepPoet, reduceMotion ? 30 : delay);
+        } else {
+          phase = 'hold';
+          if (holdOnce) {
+            active = false;
+            return;
+          }
+          timer = setTimeout(function () {
+            if (!active) return;
+            phase = 'erasing';
+            stepPoet();
+          }, 6400);
+        }
+      } else if (phase === 'erasing') {
+        if (state.text.length > 0) {
+          var cut = state.text.length > 14 ? 2 : 1;
+          var shrunk = state.text.slice(0, Math.max(0, state.text.length - cut));
+          applyText(shrunk, '');
+          timer = setTimeout(stepPoet, 38);
+        } else {
+          timer = setTimeout(function () {
+            if (!active) return;
+            beginNextPoem();
+          }, 550);
+        }
+      }
+    }
+
+    function beginPoem(str, once) {
+      clearTimer();
+      active = true;
+      holdOnce = !!once;
+      target = str.toUpperCase().slice(0, 42);
+      state.layoutRef = target;
+      phase = 'typing';
+      if (state.text.length > 0) {
+        applyText('', '');
+      }
+      timer = setTimeout(stepPoet, 280);
+    }
+
+    function beginNextPoem() {
+      if (!deck.length || deckIdx >= deck.length) buildDeck();
+      var nextPoem = deck[deckIdx++];
+      beginPoem(nextPoem, false);
+    }
+
+    function startAnthology() {
+      buildDeck();
+      beginNextPoem();
+    }
+
+    function skip() {
+      syncShareHash(true);
+      if (state.text.length > 0) {
+        clearTimer();
+        active = true;
+        holdOnce = false;
+        phase = 'erasing';
+        stepPoet();
+      } else {
+        beginNextPoem();
+      }
+    }
+
+    function stop() {
+      clearTimer();
+      active = false;
+      holdOnce = false;
+      phase = 'idle';
+      state.layoutRef = '';
+    }
+
+    function isActive() { return active; }
+
+    return { startAnthology: startAnthology, playOnce: function (s) { beginPoem(s, true); }, skip: skip, stop: stop, isActive: isActive };
+  })();
+
   typebox.addEventListener('input', function () {
+    poet.stop();
     markPlaying();
     sound.unlock();
     var cleaned = typebox.value.toUpperCase().slice(0, 42);
@@ -2088,6 +2299,7 @@
     state.text = cleaned;
     rebuildMask(true);
     world.onText(state.text, true, state.lastChar);
+    syncShareHash(false);
   });
 
   window.addEventListener('keydown', function (e) {
@@ -2168,9 +2380,22 @@
   }
 
   modeBtns.forEach(function (b) {
-    wirePill(b, function () { setMode(b.dataset.mode); });
+    wirePill(b, function () {
+      setMode(b.dataset.mode);
+      if (!poet.isActive() && state.text.trim()) syncShareHash(false);
+    });
   });
-  wirePill(nightBtn, function () { setNight(!state.night); });
+  if (nextBtn) {
+    wirePill(nextBtn, function () {
+      sound.unlock();
+      markPlaying();
+      poet.skip();
+    });
+  }
+  wirePill(nightBtn, function () {
+    setNight(!state.night);
+    if (!poet.isActive() && state.text.trim()) syncShareHash(false);
+  });
   wirePill(resetBtn, function () { MODES[state.mode].reset(); });
 
   window.addEventListener('themechange', function () {
@@ -2183,9 +2408,15 @@
   }
 
   // ---------- boot ----------
+  var shared = readShareHash();
   resize();
-  setMode('moss');
-  world.onText(state.text, false, '');
+  if (shared && shared.n === '1') setNight(true);
+  setMode(shared && MODES[shared.m] ? shared.m : 'moss');
+  if (shared && shared.t) {
+    poet.playOnce(shared.t);
+  } else {
+    poet.startAnthology();
+  }
   if (!isSmall) focusTypebox(false);
 
   function loop() {

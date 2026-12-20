@@ -7,18 +7,18 @@
   <meta name="description" content="Words that take root as you type. Living typography in moss, ink and chime.">
   <meta name="theme-color" content="#f5f2ea">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d241e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%235a8a32'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=6">
+  <link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
   <canvas id="glstage" aria-hidden="true"></canvas>
-  <canvas id="stage" aria-label="A living typography canvas. Start typing anywhere; drag to interact."></canvas>
+  <canvas id="stage" aria-label="A living poetry canvas. Watch poems grow, touch to play, or type your own."></canvas>
 
   <!-- Invisible focusable input so desktop & mobile keyboards both work seamlessly -->
-  <textarea id="typebox" class="sr-input" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Type words onto the canvas">TYPO</textarea>
+  <textarea id="typebox" class="sr-input" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Type your own poem onto the canvas"></textarea>
 
   <header class="title">
     <h1>Typo</h1>
-    <p class="how">Type a word — try RAIN, WIND, FLOAT, or FIRE.</p>
+    <p class="how">Living micro-poems. Watch, touch, or type your own.</p>
   </header>
 
   <nav class="materials" role="tablist" aria-label="Material">
@@ -28,12 +28,13 @@
   </nav>
 
   <nav class="actions" aria-label="Actions">
+    <button id="nextBtn" type="button">Next</button>
     <button id="nightBtn" type="button" aria-pressed="false">Night</button>
     <button id="resetBtn" type="button">Regrow</button>
   </nav>
 
-  <p class="credit">Made by <a href="https://github.com/SufiSoulLabs">Joe</a> · <span id="hint">Type anywhere · Drag to paint moss · Move to shift light · Shift-drag to scrape</span></p>
+  <p class="credit">Made by <a href="https://github.com/SufiSoulLabs">Joe</a> · <span id="hint">Watch it write · Type your own · Share the URL to send a living poem</span></p>
 
-  <script src="js/typo.js?v=6"></script>
+  <script src="js/typo.js?v=7"></script>
 </body>
 </html>
