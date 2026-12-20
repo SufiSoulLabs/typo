@@ -1553,7 +1553,7 @@
   // MODE 2: INK (Morph) — Elastic India-Ink Particle Swarm
   // =========================================================================
   var ink = (function () {
-    var MAX = isSmall ? 3400 : 6200;
+    var MAX = isSmall ? 5400 : 9600;
     var px = new Float32Array(MAX);
     var py = new Float32Array(MAX);
     var vx = new Float32Array(MAX);
@@ -1563,15 +1563,14 @@
     var bound = new Uint8Array(MAX);
     var sz = new Float32Array(MAX);
     var splashes = [];
-    var disturb = 0;
+    var maskPtsCount = 1;
 
     function alloc() {
       splashes.length = 0;
-      disturb = 0;
       for (var i = 0; i < MAX; i++) {
         px[i] = Math.random();
         py[i] = Math.random();
-        sz[i] = 1.1 + Math.random() * 1.5;
+        sz[i] = 0.72 + Math.random() * 0.68;
       }
       assignTargets(true);
     }
@@ -1584,6 +1583,7 @@
           if (mask[r + x]) pts.push(r + x);
         }
       }
+      maskPtsCount = Math.max(1, pts.length);
       if (!pts.length) {
         for (var i = 0; i < MAX; i++) {
           if (bound[i]) {
@@ -1599,10 +1599,10 @@
         var step = Math.max(1, pts.length / MAX);
         for (var k = 0; k < MAX; k++) {
           var pIdx = pts[Math.min(pts.length - 1, Math.floor(k * step))];
-          var nx = ((pIdx % simW) + Math.random()) / simW;
-          var ny = (((pIdx / simW) | 0) + Math.random()) / simH;
-          px[k] = nx + (Math.random() - 0.5) * 0.004;
-          py[k] = ny + (Math.random() - 0.5) * 0.004;
+          var nx = ((pIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
+          var ny = (((pIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
+          px[k] = nx + (Math.random() - 0.5) * 0.0025;
+          py[k] = ny + (Math.random() - 0.5) * 0.0025;
           vx[k] = 0; vy[k] = 0;
           tx[k] = nx; ty[k] = ny;
           bound[k] = 1;
@@ -1626,7 +1626,7 @@
 
       // Gently route ink into newly typed pixels without disturbing existing letters
       if (added && added.length) {
-        var desired = Math.min(MAX, Math.max(40, Math.round(MAX * (added.length / pts.length))));
+        var desired = Math.min(MAX, Math.max(60, Math.round(MAX * (added.length / pts.length))));
         var pool = [];
         while (pool.length < desired && freeIdx.length) pool.push(freeIdx.pop());
         if (pool.length < desired && keptIdx.length) {
@@ -1639,10 +1639,10 @@
         for (var a = 0; a < pool.length; a++) {
           var id = pool[a];
           var aIdx = added[(a * added.length / pool.length) | 0];
-          var ax = ((aIdx % simW) + Math.random()) / simW;
-          var ay = (((aIdx / simW) | 0) + Math.random()) / simH;
-          px[id] = ax + (Math.random() - 0.5) * 0.005;
-          py[id] = ay + (Math.random() - 0.5) * 0.005;
+          var ax = ((aIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
+          var ay = (((aIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
+          px[id] = ax + (Math.random() - 0.5) * 0.003;
+          py[id] = ay + (Math.random() - 0.5) * 0.003;
           vx[id] = 0; vy[id] = 0;
           tx[id] = ax;
           ty[id] = ay;
@@ -1655,11 +1655,11 @@
         for (var f = 0; f < freeIdx.length; f++) {
           var fid = freeIdx[f];
           var rIdx = pts[(Math.random() * pts.length) | 0];
-          var rx = ((rIdx % simW) + Math.random()) / simW;
-          var ry = (((rIdx / simW) | 0) + Math.random()) / simH;
+          var rx = ((rIdx % simW) + 0.15 + Math.random() * 0.7) / simW;
+          var ry = (((rIdx / simW) | 0) + 0.15 + Math.random() * 0.7) / simH;
           if (!bound[fid]) {
-            px[fid] = rx + (Math.random() - 0.5) * 0.005;
-            py[fid] = ry + (Math.random() - 0.5) * 0.005;
+            px[fid] = rx + (Math.random() - 0.5) * 0.003;
+            py[fid] = ry + (Math.random() - 0.5) * 0.003;
             vx[fid] = 0; vy[fid] = 0;
           }
           tx[fid] = rx;
@@ -1684,20 +1684,20 @@
         }
       }
       assignTargets(false, added);
-      // Soft calligraphy droplet settle near the newly written letter (zero chaotic explosion)
+      // Subtle calligraphy droplet settle near the newly written letter (zero chaotic explosion)
       if (fromTyping && !isDelete && added.length) {
         var ai = added[(Math.random() * added.length) | 0];
         var cx = (ai % simW) / simW;
         var cy = ((ai / simW) | 0) / simH;
         for (var s = 0; s < 3; s++) {
           var sa = Math.random() * Math.PI * 2;
-          var sd = 0.001 + Math.random() * 0.0028;
-          if (splashes.length > 24) splashes.shift();
+          var sd = 0.001 + Math.random() * 0.0025;
+          if (splashes.length > 22) splashes.shift();
           splashes.push({
             x: cx, y: cy,
             vx: Math.cos(sa) * sd, vy: Math.sin(sa) * sd,
-            r: 0.9 + Math.random() * 1.3,
-            life: 0.8
+            r: 0.9 + Math.random() * 1.2,
+            life: 0.78
           });
         }
       }
@@ -1705,7 +1705,6 @@
 
     function reset() {
       splashes.length = 0;
-      disturb = 1.0;
       assignTargets(false, null);
       for (var i = 0; i < MAX; i++) {
         var ang = Math.random() * Math.PI * 2;
@@ -1717,7 +1716,6 @@
 
     function onImpulse(kind) {
       if (kind === 'shock') {
-        disturb = Math.max(disturb, 0.85);
         for (var i = 0; i < MAX; i++) {
           var dx = px[i] - 0.5, dy = py[i] - 0.5;
           var d = Math.hypot(dx, dy) + 0.01;
@@ -1726,7 +1724,6 @@
           vy[i] += (dy / d) * spd;
         }
       } else if (kind === 'question') {
-        disturb = Math.max(disturb, 0.35);
         for (var q = 0; q < MAX; q++) {
           var qx = px[q] - 0.5, qy = py[q] - 0.5;
           vx[q] += -qy * 0.010;
@@ -1742,18 +1739,14 @@
       var mvy = state.pointer.vy / Math.max(1, state.h);
       var activeWind = state.pointer.inside || state.pointer.down;
       var windR2 = state.pointer.down ? 0.042 : 0.020;
-      var quietScale = 1 - world.quiet * 0.35;
-      var spring = (reduceMotion ? 0.22 : 0.15) * (1 - world.float * 0.28) * (1 - world.quiet * 0.15) * (1 + world.heavy * 0.2);
-      var damp = 0.76 + world.quiet * 0.05 - world.heavy * 0.02;
-      var gustX = world.wind * (0.00038 + 0.00030 * Math.sin(state.time * 2.6));
-      var beatPush = world.beat * 0.0018;
-      var fireLift = world.fire * 0.00034;
-      var floatWave = world.float * 0.00024;
-      var heavyPull = world.heavy * 0.00036;
-
-      if (state.pointer.down) disturb = Math.max(disturb, 0.45);
-      disturb *= 0.965;
-      if (disturb < 0.005) disturb = 0;
+      var quietScale = 1 - world.quiet * 0.30;
+      var spring = (reduceMotion ? 0.25 : 0.18) * (1 - world.float * 0.25) * (1 - world.quiet * 0.12) * (1 + world.heavy * 0.18);
+      var damp = 0.72 + world.quiet * 0.05 - world.heavy * 0.02;
+      var gustX = world.wind * (0.00034 + 0.00026 * Math.sin(state.time * 2.6));
+      var beatPush = world.beat * 0.0016;
+      var fireLift = world.fire * 0.00030;
+      var floatWave = world.float * 0.00022;
+      var heavyPull = world.heavy * 0.00032;
 
       if (activeWind) {
         sound.inkSwoosh(Math.hypot(state.pointer.vx, state.pointer.vy));
@@ -1821,22 +1814,18 @@
       var night = state.night;
       drawGround(ctx, state.w, state.h, night);
 
-      // Calm sumi-e calligraphic ink core (softens smoothly when shattered or dragged)
-      var coreAlpha = Math.max(0.06, 0.82 * (1 - disturb * 0.92));
-      var coreColor = world.fire > 0.25
-        ? (night ? 'rgba(247,213,168,' : 'rgba(56,24,14,') + coreAlpha + ')'
-        : (night ? 'rgba(239,232,216,' : 'rgba(22,25,23,') + coreAlpha + ')';
-      drawTypography(ctx, state.w, state.h, state.text, coreColor);
-
       if (world.fire > 0.25) {
         ctx.strokeStyle = night ? 'rgba(248,176,92,0.88)' : 'rgba(138,44,18,0.88)';
         ctx.fillStyle = night ? '#f7d5a8' : '#2a1610';
       } else {
-        ctx.strokeStyle = night ? 'rgba(239,232,216,0.88)' : 'rgba(22,25,23,0.88)';
+        ctx.strokeStyle = night ? 'rgba(239,232,216,0.9)' : 'rgba(22,25,23,0.9)';
         ctx.fillStyle = night ? '#efe8d8' : '#161917';
       }
 
       var w = state.w, h = state.h;
+      var cell = w / Math.max(1, simW);
+      var densityBoost = Math.max(0.95, Math.min(1.45, Math.sqrt(maskPtsCount / MAX) * 1.25));
+      var sizeScale = Math.max(1.6, cell * 0.58 * densityBoost);
       ctx.beginPath();
       for (var i = 0; i < MAX; i++) {
         var x = px[i] * w, y = py[i] * h;
@@ -1846,11 +1835,11 @@
           ctx.moveTo(x, y);
           ctx.lineTo(x - spx * 2.1, y - spy * 2.1);
         } else {
-          var s = sz[i];
-          ctx.fillRect(x, y, s, s);
+          var s = sz[i] * sizeScale;
+          ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
         }
       }
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = Math.max(1.25, sizeScale * 0.45);
       ctx.stroke();
 
       if (splashes.length) {
