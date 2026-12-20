@@ -26,7 +26,7 @@
     playing: false,
     w: 0, h: 0, dpr: 1, kb: 0,
     time: 0,
-    pointer: { x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, down: false, shift: false, inside: false }
+    pointer: { x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, down: false, shift: false, inside: false, tapFrames: 0 }
   };
 
   var HINTS = {
@@ -251,8 +251,9 @@
       BASE_NOISE +
       'void main(){\n' +
       '  vec4 s = texture(uSim, vUv);\n' +
-      '  float R = s.r, G = s.g, B = s.b;\n' +
+      '  float R = s.r, G = s.g, B = s.b, P = s.a;\n' +
       '  float txt = texture(uText, vUv).a;\n' +
+      '  float host = max(txt, P);\n' +
       '  float tL = texture(uText, vUv - vec2(uTexel.x * 2.0, 0.0)).a;\n' +
       '  float tR = texture(uText, vUv + vec2(uTexel.x * 2.0, 0.0)).a;\n' +
       '  float tU = texture(uText, vUv + vec2(0.0, uTexel.y * 2.0)).a;\n' +
@@ -270,36 +271,39 @@
       '  float hab = fbm3((p + warp) * 8.5);\n' +
       '  float dither = hash12(vUv * 719.0 + uSeed);\n' +
       '  float wick = 0.87 + 0.06 * smoothstep(0.45, 0.78, hab);\n' +
-      '  float targetR = max(rBlur * wick, txt * 0.96);\n' +
+      '  float targetR = max(rBlur * wick, host * 0.96);\n' +
       '  R = mix(R, targetR, 0.58);\n' +
-      '  if(txt < 0.05 && R > 0.0) R = max(0.0, R - 0.018);\n' +
-      '  float seedProb = (contour * 0.42 + txt * 0.036) * smoothstep(0.30, 0.66, hab);\n' +
+      '  if(host < 0.05 && R > 0.0) R = max(0.0, R - 0.018);\n' +
+      '  float seedProb = (contour * 0.42 + host * 0.045) * smoothstep(0.30, 0.66, hab);\n' +
       '  if(uWarmup > 0.5) seedProb *= (1.50 - vUv.x * 0.65);\n' +
       '  float creepProb = smoothstep(0.28, 0.62, R) * smoothstep(0.015, 0.24, maxG) * smoothstep(0.28, 0.64, hab) * 0.62;\n' +
       '  float thickProb = smoothstep(0.015, 0.25, G) * smoothstep(0.30, 0.68, R) * (0.30 + 0.24 * hab);\n' +
       '  float growRate = max(seedProb, max(creepProb, thickProb));\n' +
-      '  float onLetter = txt * (0.28 + 0.70 * smoothstep(0.28, 0.66, hab));\n' +
-      '  float tinyFringe = (1.0 - txt) * smoothstep(0.42, 0.76, R) * smoothstep(0.52, 0.80, hab) * 0.65;\n' +
-      '  float maxCap = clamp(onLetter + tinyFringe, 0.0, 0.95);\n' +
+      '  float onHost = host * (0.28 + 0.70 * smoothstep(0.28, 0.66, hab));\n' +
+      '  float tinyFringe = (1.0 - host) * smoothstep(0.42, 0.76, R) * smoothstep(0.52, 0.80, hab) * 0.65;\n' +
+      '  float maxCap = clamp(onHost + tinyFringe, 0.0, 0.95);\n' +
       '  if(G < maxCap && dither < growRate) G = min(maxCap, G + (G < 0.06 ? 0.065 : 0.028));\n' +
       '  if(avgG > G + 0.04 && R > 0.34 && dither < 0.32) G = min(maxCap, G + 0.016);\n' +
-      '  if(G > maxCap + 0.02 && txt < 0.05) G = max(maxCap, G - (R < 0.25 ? 0.06 : 0.028));\n' +
+      '  if(G > maxCap + 0.02 && host < 0.05) G = max(maxCap, G - (R < 0.25 ? 0.06 : 0.028));\n' +
       '  B = max(B - (dither < 0.14 ? 0.006 : 0.0), max(R * 0.38, G * 0.55));\n' +
       '  if(abs(uBrush.w) > 0.5){\n' +
       '    vec2 bp = (vUv - uBrush.xy) * vec2(uAspect, 1.0);\n' +
-      '    float bd = length(bp);\n' +
+      '    float bd = length(bp) * (0.76 + 0.48 * hab);\n' +
       '    if(bd < uBrush.z){\n' +
       '      float fall = smoothstep(uBrush.z, 0.0, bd);\n' +
       '      if(uBrush.w > 0.0){\n' +
+      '        P = max(P, smoothstep(0.16, 0.84, fall) * (0.68 + 0.32 * hab));\n' +
       '        R = max(R, fall * 0.96);\n' +
-      '        if(dither < fall * 0.68) G = min(0.95, G + 0.065 * (0.55 + hab));\n' +
+      '        G = max(G, fall * (0.24 + 0.40 * hab));\n' +
+      '        if(dither < fall * 0.75) G = min(0.95, G + 0.075 * (0.55 + hab));\n' +
       '      } else {\n' +
+      '        P *= (1.0 - fall * 0.92);\n' +
       '        G *= (1.0 - fall * 0.88);\n' +
       '        R *= (1.0 - fall * 0.55);\n' +
       '      }\n' +
       '    }\n' +
       '  }\n' +
-      '  o = vec4(clamp(R, 0.0, 1.0), clamp(G, 0.0, 1.0), clamp(B, 0.0, 1.0), 1.0);\n' +
+      '  o = vec4(clamp(R, 0.0, 1.0), clamp(G, 0.0, 1.0), clamp(B, 0.0, 1.0), clamp(P, 0.0, 1.0));\n' +
       '}';
 
     // Macro Velvet Moss Display Shader:
@@ -393,7 +397,7 @@
       '  o = vec4(clamp(baseCol, 0.0, 1.0), 1.0);\n' +
       '}';
 
-    var CLEAR_FS = '#version 300 es\nprecision highp float; out vec4 o; void main(){ o = vec4(0.0, 0.0, 0.0, 1.0); }';
+    var CLEAR_FS = '#version 300 es\nprecision highp float; out vec4 o; void main(){ o = vec4(0.0, 0.0, 0.0, 0.0); }';
 
     function compile(type, src) {
       var sh = gl.createShader(type);
@@ -509,7 +513,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    function runGrowPass(warmup) {
+    function runGrowPass(warmup, allowBrush) {
       if (!hasGL || !simA) return;
       frameSeed = (frameSeed + 1.3713) % 997.0;
       gl.useProgram(growProg);
@@ -529,10 +533,13 @@
       gl.uniform1f(growLoc.uSeed, frameSeed);
       gl.uniform1f(growLoc.uWarmup, warmup ? 1 : 0);
 
-      if (!warmup && state.pointer.down) {
-        var bx = state.pointer.x / Math.max(1, state.w);
-        var by = 1 - state.pointer.y / Math.max(1, state.h);
-        var br = state.pointer.shift ? 0.085 : 0.055;
+      var painting = allowBrush && (state.pointer.down || state.pointer.tapFrames > 0);
+      if (painting) {
+        var cw = canvas.clientWidth || state.w;
+        var ch = canvas.clientHeight || state.h;
+        var bx = state.pointer.x / Math.max(1, cw);
+        var by = 1 - state.pointer.y / Math.max(1, ch);
+        var br = state.pointer.shift ? 0.085 : 0.058;
         gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
       } else {
         gl.uniform4f(growLoc.uBrush, 0, 0, 0, 0);
@@ -603,7 +610,7 @@
 
       // Keep boot instant on phones: only 12 fast passes upfront, rest blooms smoothly over ~1.5s
       if (hasGL) {
-        for (var t = 0; t < 12; t++) runGrowPass(true);
+        for (var t = 0; t < 12; t++) runGrowPass(true, false);
         warmupLeft = 60;
       }
     }
@@ -617,6 +624,7 @@
       if (removed.length) {
         for (var i = stalks.length - 1; i >= 0; i--) {
           var st = stalks[i];
+          if (st.painted) continue;
           var gx = Math.max(0, Math.min(simW - 1, (st.x * simW) | 0));
           var gy = Math.max(0, Math.min(simH - 1, (st.y * simH) | 0));
           if (!mask[gy * simW + gx] && halo[gy * simW + gx] < 0.35) {
@@ -651,10 +659,10 @@
       if (hasGL) {
         if (warmupLeft > 0) {
           var wp = isSmall ? 2 : 3;
-          for (var w = 0; w < wp && warmupLeft > 0; w++, warmupLeft--) runGrowPass(true);
+          for (var w = 0; w < wp && warmupLeft > 0; w++, warmupLeft--) runGrowPass(true, true);
         } else {
           var passes = (reduceMotion || isSmall) ? 1 : 2;
-          for (var p = 0; p < passes; p++) runGrowPass(false);
+          for (var p = 0; p < passes; p++) runGrowPass(false, true);
         }
       }
 
@@ -662,13 +670,16 @@
       var mvx = state.pointer.vx;
       var activeBrush = state.pointer.inside || state.pointer.down;
       var w = state.w, h = state.h;
+      var isPaintFrame = (state.pointer.down || state.pointer.tapFrames > 0) && !state.pointer.shift;
+      if (state.pointer.tapFrames > 0) state.pointer.tapFrames--;
 
-      if (state.pointer.down && !state.pointer.shift && Math.random() < 0.30 && stalks.length < MAX_STALKS) {
+      if (isPaintFrame && Math.random() < 0.36 && stalks.length < MAX_STALKS) {
         stalks.push({
           x: mx / Math.max(1, w), y: my / Math.max(1, h),
-          len: 6 + Math.random() * 11, age: 0.05,
+          len: 6 + Math.random() * 11, age: 0.08,
           lean: (Math.random() - 0.5) * 0.6, bend: 0, bendV: 0,
-          phase: Math.random() * Math.PI * 2, hasCapsule: Math.random() < 0.7
+          phase: Math.random() * Math.PI * 2, hasCapsule: Math.random() < 0.7,
+          painted: true
         });
       }
 
@@ -1129,7 +1140,9 @@
   function syncKeyboardOffset() {
     var vv = window.visualViewport;
     if (!vv) return;
-    var kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    var sameWidth = state.w > 0 && Math.abs(window.innerWidth - state.w) < 4;
+    var baseH = sameWidth ? Math.max(window.innerHeight, state.h) : window.innerHeight;
+    var kb = Math.max(0, Math.round(baseH - vv.height - vv.offsetTop));
     kb = kb > 40 ? kb : 0;
     document.documentElement.style.setProperty('--kb', kb + 'px');
     if (Math.abs(kb - state.kb) > 12) {
@@ -1147,12 +1160,12 @@
   }
 
   function resize() {
-    syncKeyboardOffset();
     var nextCssW = window.innerWidth;
     var nextCssH = window.innerHeight;
     // On mobile, opening the software keyboard shrinks innerHeight without changing width;
     // skip reallocating/resetting simulations when only keyboard height changed while typing.
     if (state.w === nextCssW && document.activeElement === typebox && Math.abs(state.h - nextCssH) > 80) {
+      syncKeyboardOffset();
       return;
     }
 
@@ -1160,6 +1173,7 @@
     state.dpr = Math.min(window.devicePixelRatio || 1, 2);
     state.w = nextCssW;
     state.h = nextCssH;
+    syncKeyboardOffset();
     canvas.width = Math.max(1, Math.round(state.w * state.dpr));
     canvas.height = Math.max(1, Math.round(state.h * state.dpr));
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
@@ -1215,7 +1229,17 @@
   }
 
   // ---------- seamless live typing ----------
-  function focusTypebox() {
+  var suppressBlur = false;
+  var lastWasTouch = false;
+  var lastFocusAt = 0;
+
+  function focusTypebox(forceReopen) {
+    if (forceReopen && document.activeElement === typebox) {
+      suppressBlur = true;
+      typebox.blur();
+      suppressBlur = false;
+    }
+    lastFocusAt = Date.now();
     typebox.focus({ preventScroll: true });
     var end = typebox.value.length;
     try { typebox.setSelectionRange(end, end); } catch (e) {}
@@ -1223,6 +1247,7 @@
 
   typebox.addEventListener('focus', syncKeyboardOffset);
   typebox.addEventListener('blur', function () {
+    if (suppressBlur) return;
     state.kb = 0;
     document.documentElement.style.setProperty('--kb', '0px');
     if (simW > 0 && simH > 0) {
@@ -1245,7 +1270,7 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.activeElement === typebox) return;
     if (e.key === 'Backspace' || e.key === 'Enter' || e.key.length === 1) {
-      focusTypebox();
+      focusTypebox(false);
     }
   });
 
@@ -1259,29 +1284,39 @@
     state.pointer.shift = !!e.shiftKey;
   }
 
-  // Prevent touch/mouse on canvas from blurring #typebox so the mobile keyboard stays up while playing
-  function keepKeyboardOpen(e) {
-    if (document.activeElement === typebox) e.preventDefault();
-  }
-  canvas.addEventListener('touchstart', keepKeyboardOpen, { passive: false });
-  canvas.addEventListener('mousedown', keepKeyboardOpen);
+  // Keep mobile keyboard open once it is already visible, without blocking first-tap activation
+  canvas.addEventListener('touchstart', function (e) {
+    lastWasTouch = true;
+    if (document.activeElement === typebox && state.kb > 0) e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('mousedown', function (e) {
+    if (!lastWasTouch && document.activeElement === typebox) e.preventDefault();
+  });
 
   canvas.addEventListener('pointerdown', function (e) {
-    if (document.activeElement === typebox) e.preventDefault();
-    canvas.setPointerCapture(e.pointerId);
+    lastWasTouch = e.pointerType === 'touch';
+    if (document.activeElement === typebox && (!lastWasTouch || state.kb > 0)) e.preventDefault();
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
     state.pointer.down = true;
+    state.pointer.tapFrames = 5;
     state.pointer.inside = true;
     state.pointer.x = e.clientX;
     state.pointer.y = e.clientY;
     state.pointer.vx = 0; state.pointer.vy = 0;
     state.pointer.shift = !!e.shiftKey;
     markPlaying();
-    if (document.activeElement !== typebox) focusTypebox();
+    if (!lastWasTouch && document.activeElement !== typebox) focusTypebox(false);
     if (state.mode === 'chime') chime.unlockAudio();
   });
-  // Reliable iOS Safari fallback: bring keyboard up on click if first pointerdown didn't open it
+  // Trusted mobile activation gestures: open/re-open software keyboard reliably on iOS Safari & Android Chrome
+  canvas.addEventListener('touchend', function () {
+    if (state.kb === 0) focusTypebox(true);
+  });
   canvas.addEventListener('click', function () {
-    if (document.activeElement !== typebox) focusTypebox();
+    if (Date.now() - lastFocusAt < 350) return;
+    if (document.activeElement !== typebox || (lastWasTouch && state.kb === 0)) {
+      focusTypebox(lastWasTouch && state.kb === 0);
+    }
   });
   canvas.addEventListener('pointermove', function (e) {
     state.pointer.inside = true;
@@ -1296,7 +1331,11 @@
   function wirePill(btn, fn) {
     btn.addEventListener('pointerdown', function (e) { e.preventDefault(); });
     btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    btn.addEventListener('click', fn);
+    btn.addEventListener('click', function () {
+      var keepKb = state.kb > 0 || document.activeElement === typebox;
+      fn();
+      if (keepKb) focusTypebox(false);
+    });
   }
 
   modeBtns.forEach(function (b) {
@@ -1317,6 +1356,7 @@
   // ---------- boot ----------
   resize();
   setMode('moss');
+  focusTypebox(false);
 
   function loop() {
     state.time += 0.016;

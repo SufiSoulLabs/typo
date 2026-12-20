@@ -51,14 +51,18 @@ body {
 .sr-input {
   position: fixed;
   left: 0;
-  top: 0;
-  width: 2px;
-  height: 2px;
+  top: 40%;
+  width: 1px;
+  height: 1px;
   font-size: 16px;
   border: 0;
   padding: 0;
-  opacity: 0.001;
-  z-index: -1;
+  opacity: 0;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
+  pointer-events: none;
+  z-index: 1;
 }
 
 /* Title sits quietly until you start typing, then steps back */
