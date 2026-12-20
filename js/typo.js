@@ -288,14 +288,14 @@
       '  B = max(B - (dither < 0.14 ? 0.006 : 0.0), max(R * 0.38, G * 0.55));\n' +
       '  if(abs(uBrush.w) > 0.5){\n' +
       '    vec2 bp = (vUv - uBrush.xy) * vec2(uAspect, 1.0);\n' +
-      '    float bd = length(bp) * (0.76 + 0.48 * hab);\n' +
+      '    float bd = length(bp) * (0.72 + 0.56 * hab);\n' +
       '    if(bd < uBrush.z){\n' +
       '      float fall = smoothstep(uBrush.z, 0.0, bd);\n' +
       '      if(uBrush.w > 0.0){\n' +
-      '        P = max(P, smoothstep(0.16, 0.84, fall) * (0.68 + 0.32 * hab));\n' +
-      '        R = max(R, fall * 0.96);\n' +
-      '        G = max(G, fall * (0.24 + 0.40 * hab));\n' +
-      '        if(dither < fall * 0.75) G = min(0.95, G + 0.075 * (0.55 + hab));\n' +
+      '        P = max(P, smoothstep(0.22, 0.88, fall) * (0.58 + 0.42 * hab));\n' +
+      '        R = max(R, fall * 0.92);\n' +
+      '        G = max(G, fall * (0.20 + 0.36 * hab));\n' +
+      '        if(dither < fall * 0.72) G = min(0.95, G + 0.065 * (0.55 + hab));\n' +
       '      } else {\n' +
       '        P *= (1.0 - fall * 0.92);\n' +
       '        G *= (1.0 - fall * 0.88);\n' +
@@ -539,7 +539,7 @@
         var ch = canvas.clientHeight || state.h;
         var bx = state.pointer.x / Math.max(1, cw);
         var by = 1 - state.pointer.y / Math.max(1, ch);
-        var br = state.pointer.shift ? 0.085 : 0.058;
+        var br = state.pointer.shift ? 0.065 : (isSmall ? 0.022 : 0.028);
         gl.uniform4f(growLoc.uBrush, bx, by, br, state.pointer.shift ? -1 : 1);
       } else {
         gl.uniform4f(growLoc.uBrush, 0, 0, 0, 0);
@@ -1231,7 +1231,7 @@
   // ---------- seamless live typing ----------
   var suppressBlur = false;
   var lastWasTouch = false;
-  var lastFocusAt = 0;
+  var downX = 0, downY = 0;
 
   function focusTypebox(forceReopen) {
     if (forceReopen && document.activeElement === typebox) {
@@ -1239,7 +1239,6 @@
       typebox.blur();
       suppressBlur = false;
     }
-    lastFocusAt = Date.now();
     typebox.focus({ preventScroll: true });
     var end = typebox.value.length;
     try { typebox.setSelectionRange(end, end); } catch (e) {}
@@ -1296,24 +1295,27 @@
   canvas.addEventListener('pointerdown', function (e) {
     lastWasTouch = e.pointerType === 'touch';
     if (document.activeElement === typebox && (!lastWasTouch || state.kb > 0)) e.preventDefault();
-    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    if (!lastWasTouch) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    }
     state.pointer.down = true;
     state.pointer.tapFrames = 5;
     state.pointer.inside = true;
-    state.pointer.x = e.clientX;
-    state.pointer.y = e.clientY;
+    downX = state.pointer.x = e.clientX;
+    downY = state.pointer.y = e.clientY;
     state.pointer.vx = 0; state.pointer.vy = 0;
     state.pointer.shift = !!e.shiftKey;
     markPlaying();
     if (!lastWasTouch && document.activeElement !== typebox) focusTypebox(false);
     if (state.mode === 'chime') chime.unlockAudio();
   });
-  // Trusted mobile activation gestures: open/re-open software keyboard reliably on iOS Safari & Android Chrome
+  // Let clean taps go straight to click (opens keyboard in 1 tap on iOS & Android);
+  // only fall back to touchend when user dragged so click won't fire.
   canvas.addEventListener('touchend', function () {
-    if (state.kb === 0) focusTypebox(true);
+    var moved = Math.hypot(state.pointer.x - downX, state.pointer.y - downY);
+    if (state.kb === 0 && moved > 12) focusTypebox(true);
   });
   canvas.addEventListener('click', function () {
-    if (Date.now() - lastFocusAt < 350) return;
     if (document.activeElement !== typebox || (lastWasTouch && state.kb === 0)) {
       focusTypebox(lastWasTouch && state.kb === 0);
     }

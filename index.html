@@ -7,14 +7,14 @@
   <meta name="description" content="Words that take root as you type. Living typography in moss, ink and chime.">
   <meta name="theme-color" content="#f5f2ea">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d241e'/%3E%3Ccircle cx='32' cy='32' r='16' fill='%235a8a32'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=3">
+  <link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
   <canvas id="glstage" aria-hidden="true"></canvas>
   <canvas id="stage" aria-label="A living typography canvas. Start typing anywhere; drag to interact."></canvas>
 
   <!-- Invisible focusable input so desktop & mobile keyboards both work seamlessly -->
-  <textarea id="typebox" class="sr-input" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Type words onto the canvas">TYPO</textarea>
+  <textarea id="typebox" class="sr-input" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Type words onto the canvas">TYPO</textarea>
 
   <header class="title">
     <h1>Typo</h1>
@@ -34,6 +34,6 @@
 
   <p class="credit">Made by <a href="https://github.com/SufiSoulLabs">Joe</a> · <span id="hint">Type anywhere · Brush moss or drag to mist · Shift-drag to scrape · Backspace dries</span></p>
 
-  <script src="js/typo.js?v=3"></script>
+  <script src="js/typo.js?v=4"></script>
 </body>
 </html>
