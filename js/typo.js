@@ -71,14 +71,24 @@
       if (!AC) return;
       try {
         ac = new AC();
-        // Warm room master bus: gently rolls off harsh highs so audio never fatigues ears
+        // Warm room master bus: gently rolls off harsh highs + soft limiter to prevent clipping
         var lpf = ac.createBiquadFilter();
         lpf.type = 'lowpass';
-        lpf.frequency.setValueAtTime(1650, ac.currentTime);
+        lpf.frequency.setValueAtTime(2200, ac.currentTime);
         lpf.Q.setValueAtTime(0.5, ac.currentTime);
         var mg = ac.createGain();
         mg.gain.setValueAtTime(1.0, ac.currentTime);
-        lpf.connect(mg).connect(ac.destination);
+        if (ac.createDynamicsCompressor) {
+          var comp = ac.createDynamicsCompressor();
+          comp.threshold.setValueAtTime(-10, ac.currentTime);
+          comp.knee.setValueAtTime(12, ac.currentTime);
+          comp.ratio.setValueAtTime(4, ac.currentTime);
+          comp.attack.setValueAtTime(0.005, ac.currentTime);
+          comp.release.setValueAtTime(0.15, ac.currentTime);
+          lpf.connect(mg).connect(comp).connect(ac.destination);
+        } else {
+          lpf.connect(mg).connect(ac.destination);
+        }
         master = lpf;
 
         // Soft pink-tinted noise (organic air/paper/rain warmth instead of harsh white static)
@@ -126,7 +136,7 @@
         ? ((idxOrNorm % SCALE.length) + SCALE.length) % SCALE.length
         : Math.max(0, Math.min(SCALE.length - 1, Math.floor(idxOrNorm * SCALE.length)));
       var freq = Math.min(520, SCALE[idx] * (pitchScale || 1));
-      var vol = Math.min(0.062, 0.018 + energy * 0.040);
+      var vol = Math.min(0.28, 0.09 + energy * 0.18);
 
       var osc = ac.createOscillator();
       var over = ac.createOscillator();
@@ -142,20 +152,20 @@
       g.gain.exponentialRampToValueAtTime(vol, now + 0.032);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
       g2.gain.setValueAtTime(0.0001, now);
-      g2.gain.exponentialRampToValueAtTime(vol * 0.08, now + 0.028);
-      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      g2.gain.exponentialRampToValueAtTime(vol * 0.16, now + 0.028);
+      g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
 
       osc.connect(g).connect(master);
       over.connect(g2).connect(master);
       osc.start(now); over.start(now);
-      osc.stop(now + 1.50); over.stop(now + 0.45);
+      osc.stop(now + 1.50); over.stop(now + 0.48);
     }
 
     function arpeggio(indices, pitchScale) {
       if (!ready()) return;
       for (var i = 0; i < indices.length; i++) {
         (function (noteIdx, delayMs) {
-          setTimeout(function () { chimeNote(noteIdx, 0.34, true, pitchScale || 1); }, delayMs);
+          setTimeout(function () { chimeNote(noteIdx, 0.45, true, pitchScale || 1); }, delayMs);
         })(indices[i], i * 220);
       }
     }
@@ -166,14 +176,14 @@
       var osc = ac.createOscillator();
       var g = ac.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(98, now);
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.36);
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.36);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.066, now + 0.024);
+      g.gain.exponentialRampToValueAtTime(0.26, now + 0.024);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
       osc.connect(g).connect(master);
       osc.start(now); osc.stop(now + 0.46);
-      noiseBurst(420, 0.7, 0.026, 0.24, 'lowpass');
+      noiseBurst(520, 0.7, 0.14, 0.24, 'lowpass');
     }
 
     function rainPatter() {
@@ -181,7 +191,7 @@
       var now = ac.currentTime;
       if (now - lastRainAt < 0.36) return;
       lastRainAt = now;
-      noiseBurst(880 + Math.random() * 420, 1.4, 0.010, 0.075, 'bandpass');
+      noiseBurst(1100 + Math.random() * 500, 1.2, 0.055, 0.085, 'bandpass');
     }
 
     function mossKey(isDelete) {
@@ -190,21 +200,21 @@
       if (now - lastKeyAt < (isDelete ? 0.28 : 0.22)) return;
       lastKeyAt = now;
       if (isDelete) {
-        noiseBurst(420, 0.7, 0.016, 0.14, 'lowpass');
+        noiseBurst(520, 0.7, 0.085, 0.14, 'lowpass');
         return;
       }
-      // Whisper-soft warm wooden tap + paper breath (no rapid high chirps)
+      // Warm wooden tap + paper breath (audible on phone speakers, no harsh chirps)
       var osc = ac.createOscillator();
       var g = ac.createGain();
-      var base = SCALE[(Math.random() * 5) | 0];
+      var base = SCALE[2 + ((Math.random() * 5) | 0)];
       osc.type = 'sine';
       osc.frequency.setValueAtTime(base, now);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.016, now + 0.022);
+      g.gain.exponentialRampToValueAtTime(0.095, now + 0.022);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
       osc.connect(g).connect(master);
       osc.start(now); osc.stop(now + 0.25);
-      noiseBurst(460, 0.8, 0.010, 0.09, 'lowpass');
+      noiseBurst(620, 0.8, 0.065, 0.09, 'lowpass');
     }
 
     function mossBrush(speed, scrape) {
@@ -214,9 +224,9 @@
       lastBrushAt = now;
       var s = Math.min(1, speed / 30);
       if (scrape) {
-        noiseBurst(640 + s * 280, 0.9, 0.012 + s * 0.018, 0.16, 'lowpass');
+        noiseBurst(760 + s * 340, 0.8, 0.075 + s * 0.095, 0.16, 'lowpass');
       } else {
-        noiseBurst(420 + s * 220, 0.8, 0.009 + s * 0.014, 0.18, 'lowpass');
+        noiseBurst(540 + s * 280, 0.8, 0.060 + s * 0.080, 0.18, 'lowpass');
       }
     }
 
@@ -226,11 +236,11 @@
       if (now - lastKeyAt < (isDelete ? 0.28 : 0.22)) return;
       lastKeyAt = now;
       if (isDelete) {
-        noiseBurst(340, 0.7, 0.018, 0.16, 'lowpass');
+        noiseBurst(420, 0.7, 0.090, 0.16, 'lowpass');
         return;
       }
       // Soft calligraphy brush stroke on cotton paper
-      noiseBurst(520 + Math.random() * 160, 0.9, 0.016, 0.11, 'lowpass');
+      noiseBurst(680 + Math.random() * 200, 0.8, 0.090, 0.11, 'lowpass');
     }
 
     function inkSwoosh(speed) {
@@ -239,7 +249,7 @@
       if (now - lastBrushAt < 0.16) return;
       lastBrushAt = now;
       var s = Math.min(1, speed / 36);
-      noiseBurst(320 + s * 260, 0.9, 0.009 + s * 0.018, 0.19, 'lowpass');
+      noiseBurst(420 + s * 320, 0.8, 0.060 + s * 0.095, 0.19, 'lowpass');
     }
 
     return {
