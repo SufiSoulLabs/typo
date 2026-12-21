@@ -74,10 +74,10 @@
         // Warm room master bus: gently rolls off harsh highs so audio never fatigues ears
         var lpf = ac.createBiquadFilter();
         lpf.type = 'lowpass';
-        lpf.frequency.setValueAtTime(1400, ac.currentTime);
+        lpf.frequency.setValueAtTime(1650, ac.currentTime);
         lpf.Q.setValueAtTime(0.5, ac.currentTime);
         var mg = ac.createGain();
-        mg.gain.setValueAtTime(0.75, ac.currentTime);
+        mg.gain.setValueAtTime(1.0, ac.currentTime);
         lpf.connect(mg).connect(ac.destination);
         master = lpf;
 
@@ -126,7 +126,7 @@
         ? ((idxOrNorm % SCALE.length) + SCALE.length) % SCALE.length
         : Math.max(0, Math.min(SCALE.length - 1, Math.floor(idxOrNorm * SCALE.length)));
       var freq = Math.min(520, SCALE[idx] * (pitchScale || 1));
-      var vol = Math.min(0.034, 0.009 + energy * 0.022);
+      var vol = Math.min(0.062, 0.018 + energy * 0.040);
 
       var osc = ac.createOscillator();
       var over = ac.createOscillator();
@@ -155,7 +155,7 @@
       if (!ready()) return;
       for (var i = 0; i < indices.length; i++) {
         (function (noteIdx, delayMs) {
-          setTimeout(function () { chimeNote(noteIdx, 0.28, true, pitchScale || 1); }, delayMs);
+          setTimeout(function () { chimeNote(noteIdx, 0.34, true, pitchScale || 1); }, delayMs);
         })(indices[i], i * 220);
       }
     }
@@ -169,11 +169,11 @@
       osc.frequency.setValueAtTime(98, now);
       osc.frequency.exponentialRampToValueAtTime(42, now + 0.36);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.036, now + 0.024);
+      g.gain.exponentialRampToValueAtTime(0.066, now + 0.024);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
       osc.connect(g).connect(master);
       osc.start(now); osc.stop(now + 0.46);
-      noiseBurst(420, 0.7, 0.014, 0.24, 'lowpass');
+      noiseBurst(420, 0.7, 0.026, 0.24, 'lowpass');
     }
 
     function rainPatter() {
@@ -181,7 +181,7 @@
       var now = ac.currentTime;
       if (now - lastRainAt < 0.36) return;
       lastRainAt = now;
-      noiseBurst(880 + Math.random() * 420, 1.4, 0.0045, 0.075, 'bandpass');
+      noiseBurst(880 + Math.random() * 420, 1.4, 0.010, 0.075, 'bandpass');
     }
 
     function mossKey(isDelete) {
@@ -190,7 +190,7 @@
       if (now - lastKeyAt < (isDelete ? 0.28 : 0.22)) return;
       lastKeyAt = now;
       if (isDelete) {
-        noiseBurst(420, 0.7, 0.008, 0.14, 'lowpass');
+        noiseBurst(420, 0.7, 0.016, 0.14, 'lowpass');
         return;
       }
       // Whisper-soft warm wooden tap + paper breath (no rapid high chirps)
@@ -200,11 +200,11 @@
       osc.type = 'sine';
       osc.frequency.setValueAtTime(base, now);
       g.gain.setValueAtTime(0.0001, now);
-      g.gain.exponentialRampToValueAtTime(0.0085, now + 0.022);
+      g.gain.exponentialRampToValueAtTime(0.016, now + 0.022);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
       osc.connect(g).connect(master);
       osc.start(now); osc.stop(now + 0.25);
-      noiseBurst(460, 0.8, 0.005, 0.09, 'lowpass');
+      noiseBurst(460, 0.8, 0.010, 0.09, 'lowpass');
     }
 
     function mossBrush(speed, scrape) {
@@ -214,9 +214,9 @@
       lastBrushAt = now;
       var s = Math.min(1, speed / 30);
       if (scrape) {
-        noiseBurst(640 + s * 280, 0.9, 0.006 + s * 0.009, 0.16, 'lowpass');
+        noiseBurst(640 + s * 280, 0.9, 0.012 + s * 0.018, 0.16, 'lowpass');
       } else {
-        noiseBurst(420 + s * 220, 0.8, 0.004 + s * 0.007, 0.18, 'lowpass');
+        noiseBurst(420 + s * 220, 0.8, 0.009 + s * 0.014, 0.18, 'lowpass');
       }
     }
 
@@ -226,11 +226,11 @@
       if (now - lastKeyAt < (isDelete ? 0.28 : 0.22)) return;
       lastKeyAt = now;
       if (isDelete) {
-        noiseBurst(340, 0.7, 0.009, 0.16, 'lowpass');
+        noiseBurst(340, 0.7, 0.018, 0.16, 'lowpass');
         return;
       }
       // Soft calligraphy brush stroke on cotton paper
-      noiseBurst(520 + Math.random() * 160, 0.9, 0.0075, 0.11, 'lowpass');
+      noiseBurst(520 + Math.random() * 160, 0.9, 0.016, 0.11, 'lowpass');
     }
 
     function inkSwoosh(speed) {
@@ -239,7 +239,7 @@
       if (now - lastBrushAt < 0.16) return;
       lastBrushAt = now;
       var s = Math.min(1, speed / 36);
-      noiseBurst(320 + s * 260, 0.9, 0.004 + s * 0.009, 0.19, 'lowpass');
+      noiseBurst(320 + s * 260, 0.9, 0.009 + s * 0.018, 0.19, 'lowpass');
     }
 
     return {
@@ -605,10 +605,19 @@
     var byW = (maxW / maxMeasured) * probe;
     var byH = maxH / (refLines.length * leading);
     var capFrac = refLines.length >= 3 ? 0.14 : (refLines.length === 2 ? 0.22 : 0.30);
-    var fontSize = Math.max(18, Math.min(byW, byH, Math.min(w, usableH) * capFrac));
+    var fontSize = Math.max(10, Math.min(byW, byH, Math.min(w, usableH) * capFrac));
+    targetCtx.font = '700 ' + fontSize + 'px ' + FONT_FAMILY;
+    var actualMax = 0;
+    for (var k = 0; k < refLines.length; k++) {
+      var amw = targetCtx.measureText(refLines[k]).width;
+      if (amw > actualMax) actualMax = amw;
+    }
+    if (actualMax > maxW) {
+      fontSize = Math.max(8, fontSize * (maxW / actualMax));
+    }
     var lineHeight = fontSize * leading;
     var totalH = lineHeight * refLines.length;
-    var attrShift = state.author ? Math.min(20, fontSize * 0.32) : 0;
+    var attrShift = state.author ? Math.min(usableH * 0.028, fontSize * 0.32) : 0;
     var startY = (usableH - totalH) * 0.5 + lineHeight * 0.5 - attrShift;
     var bottomY = startY + (refLines.length - 1) * lineHeight + fontSize * 0.65;
     return { lines: lines, refLines: refLines, fontSize: fontSize, lineHeight: lineHeight, startY: startY, bottomY: bottomY };
@@ -723,14 +732,22 @@
 
   function rebuildMask(notify) {
     prevMask.set(mask);
+    maskCtx.setTransform(1, 0, 0, 1, 0, 0);
     maskCtx.clearRect(0, 0, simW, simH);
-    drawTypography(maskCtx, simW, simH, state.text, '#ffffff');
+    if (state.w > 0 && state.h > 0) {
+      maskCtx.save();
+      maskCtx.scale(simW / state.w, simH / state.h);
+      drawTypography(maskCtx, state.w, state.h, state.text, '#ffffff');
+      maskCtx.restore();
+    } else {
+      drawTypography(maskCtx, simW, simH, state.text, '#ffffff');
+    }
     var data = maskCtx.getImageData(0, 0, simW, simH).data;
 
     var added = [];
     var removed = [];
     for (var i = 0, n = simW * simH; i < n; i++) {
-      var occ = data[i * 4 + 3] > 96 ? 1 : 0;
+      var occ = data[i * 4 + 3] > 84 ? 1 : 0;
       mask[i] = occ;
       if (occ && !prevMask[i]) added.push(i);
       else if (!occ && prevMask[i]) removed.push(i);
@@ -750,8 +767,9 @@
     }
 
     for (var j = 0, len = simW * simH; j < len; j++) halo[j] = mask[j];
-    boxBlurHalo(halo, halo, haloTmp, simW, simH, 9);
-    boxBlurHalo(halo, halo, haloTmp, simW, simH, 9);
+    var haloR = Math.max(6, Math.round(simW * 0.026));
+    boxBlurHalo(halo, halo, haloTmp, simW, simH, haloR);
+    boxBlurHalo(halo, halo, haloTmp, simW, simH, haloR);
 
     if (notify && MODES[state.mode] && MODES[state.mode].onMaskChange) {
       var isDelete = state.text.length < state.prevTextLen;
@@ -1771,7 +1789,7 @@
   // MODE 2: INK (Morph) — Elastic India-Ink Particle Swarm
   // =========================================================================
   var ink = (function () {
-    var MAX = isSmall ? 5400 : 9600;
+    var MAX = isSmall ? 6800 : 10800;
     var px = new Float32Array(MAX);
     var py = new Float32Array(MAX);
     var vx = new Float32Array(MAX);
@@ -2056,7 +2074,7 @@
       var w = state.w, h = state.h;
       var cell = w / Math.max(1, simW);
       var densityBoost = Math.max(0.95, Math.min(1.45, Math.sqrt(maskPtsCount / MAX) * 1.25));
-      var sizeScale = Math.max(1.6, cell * 0.58 * densityBoost);
+      var sizeScale = Math.max(1.25, cell * 0.62 * densityBoost);
       ctx.beginPath();
       for (var i = 0; i < MAX; i++) {
         var v = vis[i];
@@ -2334,8 +2352,8 @@
     ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
 
     var aspect = state.w / Math.max(1, state.h);
-    var nextW = aspect >= 1 ? 336 : Math.max(180, Math.round(320 * aspect));
-    var nextH = Math.max(160, Math.round(nextW / Math.max(0.45, aspect)));
+    var nextW = aspect >= 1 ? 400 : Math.max(260, Math.round(360 * aspect));
+    var nextH = Math.max(180, Math.round(nextW / Math.max(0.38, aspect)));
     if (nextW !== simW || nextH !== simH) {
       simW = nextW; simH = nextH;
       maskCanvas.width = simW; maskCanvas.height = simH;
@@ -2348,6 +2366,7 @@
       Object.keys(MODES).forEach(function (k) { MODES[k].alloc(); });
     } else {
       rebuildMask(false);
+      if (state.mode === 'ink') ink.snap();
       moss.onMaskChange([], [], false);
     }
   }
