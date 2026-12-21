@@ -584,7 +584,11 @@
   var halo = new Float32Array(1);
   var haloTmp = new Float32Array(1);
 
-  var FONT_FAMILY = 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif';
+  var FONT_FAMILY = 'Fraunces, Georgia, "Iowan Old Style", "Palatino Linotype", serif';
+  // One family, three voices: heavy carved roman for moss to grow into, a flowing
+  // italic for ink, a lighter upright for chime so the marbles ring off clean lines.
+  var FACE = { moss: '800 ', ink: 'italic 700 ', chime: '560 ' };
+  function face() { return FACE[state.mode] || FACE.moss; }
 
   function getLines(str) {
     var raw = (str || '').replace(/\r/g, '').split('\n').slice(0, 4);
@@ -599,7 +603,7 @@
     var usableH = h * (1 - kbFrac);
 
     var probe = 100;
-    targetCtx.font = '700 ' + probe + 'px ' + FONT_FAMILY;
+    targetCtx.font = face() + probe + 'px ' + FONT_FAMILY;
     var maxMeasured = 0;
     for (var i = 0; i < refLines.length; i++) {
       var mw = targetCtx.measureText(refLines[i]).width;
@@ -616,7 +620,7 @@
     var byH = maxH / (refLines.length * leading);
     var capFrac = refLines.length >= 3 ? 0.14 : (refLines.length === 2 ? 0.22 : 0.30);
     var fontSize = Math.max(10, Math.min(byW, byH, Math.min(w, usableH) * capFrac));
-    targetCtx.font = '700 ' + fontSize + 'px ' + FONT_FAMILY;
+    targetCtx.font = face() + fontSize + 'px ' + FONT_FAMILY;
     var actualMax = 0;
     for (var k = 0; k < refLines.length; k++) {
       var amw = targetCtx.measureText(refLines[k]).width;
@@ -639,7 +643,7 @@
     targetCtx.save();
     targetCtx.fillStyle = fillStyle;
     targetCtx.textBaseline = 'middle';
-    targetCtx.font = '700 ' + layout.fontSize + 'px ' + FONT_FAMILY;
+    targetCtx.font = face() + layout.fontSize + 'px ' + FONT_FAMILY;
     if (state.layoutRef) {
       targetCtx.textAlign = 'left';
       for (var i = 0; i < layout.lines.length; i++) {
@@ -1054,7 +1058,7 @@
       '  float sh = texture(uSim, vUv + sunUV * 0.0045).g * 0.45 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0110).g * 0.35 +\n' +
       '             texture(uSim, vUv + sunUV * 0.0195).g * 0.20;\n' +
-      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.42, 0.14, uNight));\n' +
+      '  baseCol *= (1.0 - smoothstep(0.04, 0.58, sh) * mix(0.24, 0.12, uNight));\n' +
       '  // 4. Macro Botanical Moss (early-out skips cellular geometry on ~85% empty screen pixels!)\n' +
       '  float cov = 0.0, rosette = 0.0, pillow = 0.0, hC = 0.0;\n' +
       '  if(thick > 0.012){\n' +
@@ -2084,7 +2088,7 @@
       var w = state.w, h = state.h;
       var cell = w / Math.max(1, simW);
       var densityBoost = Math.max(0.95, Math.min(1.45, Math.sqrt(maskPtsCount / MAX) * 1.25));
-      var sizeScale = Math.max(1.25, cell * 0.62 * densityBoost);
+      var sizeScale = Math.max(1.35, cell * 0.8 * densityBoost);
       ctx.beginPath();
       for (var i = 0; i < MAX; i++) {
         var v = vis[i];
@@ -2125,6 +2129,7 @@
     var balls = [];
     var ripples = [];
     var spawnTick = 0;
+    var ring = 0;   // how brightly the letters are still ringing from the last strikes
 
     function unlockAudio() { sound.unlock(); }
     function pitchFactor() {
@@ -2253,6 +2258,7 @@
             if (impact > 0.0028) {
               b.hits++;
               ripples.push({ x: b.x, y: b.y, r: 0, maxR: 0.055 + Math.min(0.075, impact * 5.5), life: 1, brass: b.brass });
+              ring = Math.min(1, ring + 0.18 + Math.min(0.5, impact * 24));
               playChime(b.x, Math.min(0.9, impact * 38));
             }
           } else {
@@ -2264,6 +2270,7 @@
         if (b.y > 1.08 || b.y < -0.10 || b.x < -0.06 || b.x > 1.06) balls.splice(i, 1);
       }
 
+      ring *= reduceMotion ? 0.8 : 0.955;
       for (var r = ripples.length - 1; r >= 0; r--) {
         var rp = ripples[r];
         rp.r += 0.0025 * quietScale;
@@ -2277,7 +2284,16 @@
       var w = state.w, h = state.h;
       drawGround(ctx, w, h, night);
 
-      drawTypography(ctx, w, h, state.text, night ? '#efeae0' : '#1d241e');
+      if (ring > 0.02) {
+        // a struck bell: warm light around the letters, fading as the note dies
+        ctx.save();
+        ctx.shadowColor = night ? 'rgba(232, 188, 104, ' + (0.85 * ring) + ')' : 'rgba(176, 128, 44, ' + (0.6 * ring) + ')';
+        ctx.shadowBlur = 6 + 26 * ring;
+        drawTypography(ctx, w, h, state.text, night ? '#efeae0' : '#1d241e');
+        ctx.restore();
+      } else {
+        drawTypography(ctx, w, h, state.text, night ? '#efeae0' : '#1d241e');
+      }
 
       var minDim = Math.min(w, h);
       for (var r = 0; r < ripples.length; r++) {
@@ -2395,6 +2411,8 @@
     resetBtn.textContent = next === 'moss' ? 'Regrow' : next === 'ink' ? 'Shatter' : 'Clear';
     if (changed) sound.unlock();
     if (!changed) return;
+    // each material has its own letterforms, so the glyph mask is redrawn
+    if (simW > 0 && simH > 0) rebuildMask(false);
     if (next === 'ink') ink.snap();
     if (next === 'moss') {
       var allEdges = [];
@@ -2402,6 +2420,42 @@
       moss.onMaskChange(allEdges, [], false);
     }
   }
+
+  // the poems are drawn into canvases, which do not redraw by themselves when a
+  // web font arrives: once Fraunces is ready, redraw the letters in it
+  function refreshType() {
+    if (!(state.w > 0 && simW > 0 && simH > 0)) return;
+    rebuildMask(false);
+    if (state.mode === 'ink') ink.snap();
+    if (state.mode === 'moss') {
+      var allEdges = [];
+      for (var i = 0, n = simW * simH; i < n; i++) if (edge[i]) allEdges.push(i);
+      moss.onMaskChange(allEdges, [], false);
+    }
+  }
+  if (document.fonts && document.fonts.load) {
+    Promise.all(Object.keys(FACE).map(function (k) { return document.fonts.load(FACE[k] + '100px Fraunces'); }))
+      .then(function () { refreshType(); }, function () {});
+  }
+
+  // ---------- the controls step back while someone is only watching ----------
+  var idleTimer = 0;
+  function wake() {
+    document.documentElement.classList.remove('idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () {
+      var infoOpen = infoCardEl && !infoCardEl.hidden;
+      var writing = document.activeElement === typebox;
+      var keyboardFocus = document.activeElement && document.activeElement.matches && document.activeElement.matches('button:focus-visible, a:focus-visible');
+      if (infoOpen || writing || keyboardFocus) { wake(); return; }
+      document.documentElement.classList.add('idle');
+    }, 4000);
+  }
+  var infoCardEl = document.getElementById('infoCard');
+  ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focusin'].forEach(function (ev) {
+    window.addEventListener(ev, wake, { passive: true, capture: true });
+  });
+  wake();
 
   function setNight(on) {
     state.night = !!on;
@@ -2451,21 +2505,23 @@
   });
 
   // ---------- live ghost-poet & shareable poem URLs ----------
-  // Verified public-domain micro-poems (Tagore 1916 Stray Birds, Issa, Basho, Buson, Dickinson, Rossetti, Chiyo)
+  // Micro-poems: Tagore (Stray Birds, 1916), Issa, Bashō, Dickinson, Rossetti, Chiyo.
+  // The Japanese originals are public domain; some English versions here follow modern
+  // translations, which may not be. Check before any commercial use.
   var POEMS = [
     { text: 'Her wistful face\nhaunts my dreams\nlike the rain at night.', author: 'Rabindranath Tagore' },
     { text: 'It is the tears\nof the earth that keep\nher smiles in bloom.', author: 'Rabindranath Tagore' },
     { text: 'The world of dew\nis the world of dew,\nand yet, and yet...', author: 'Kobayashi Issa' },
     { text: 'The dust of dead words\nclings to thee.\nWash thy soul with silence.', author: 'Rabindranath Tagore' },
     { text: 'If you shed tears\nwhen you miss the sun,\nyou also miss the stars.', author: 'Rabindranath Tagore' },
-    { text: 'Who has seen the wind?\nNeither I nor you:\nbut when the leaves tremble,\nthe wind is passing through.', author: 'Christina Rossetti' },
+    { text: 'Who has seen the wind?\nNeither I nor you:\nbut when the leaves hang trembling,\nthe wind is passing through.', author: 'Christina Rossetti' },
     { text: 'Once we dreamt\nthat we were strangers.\nWe wake to find that we\nwere dear to each other.', author: 'Rabindranath Tagore' },
     { text: 'An old silent pond—\na frog jumps in,\nthe sound of water.', author: 'Matsuo Bashō' },
     { text: 'Hope is the thing\nwith feathers that\nperches in the soul.', author: 'Emily Dickinson' },
     { text: 'Let life be beautiful\nlike summer flowers\nand death like autumn leaves.', author: 'Rabindranath Tagore' },
     { text: 'Sorrow is hushed into peace\nin my heart like evening\namong the silent trees.', author: 'Rabindranath Tagore' },
     { text: 'The night opens\nthe flowers in secret\nand allows the day to get thanks.', author: 'Rabindranath Tagore' },
-    { text: 'Winter solitude—\nin a world of one color\nthe sound of wind.', author: 'Yosa Buson' },
+    { text: 'Winter solitude—\nin a world of one color\nthe sound of wind.', author: 'Matsuo Bashō' },
     { text: 'What is this unseen\nflame of darkness whose\nsparks are the stars?', author: 'Rabindranath Tagore' },
     { text: 'Forever is composed\nof Nows.', author: 'Emily Dickinson' },
     { text: 'On the white sand\na pillow of moonlight\nin every direction.', author: 'Kaga no Chiyo' },

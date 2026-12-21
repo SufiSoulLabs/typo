@@ -79,9 +79,10 @@ body {
   transition: opacity 1.2s var(--ease), transform 1.2s var(--ease);
 }
 .title h1 {
-  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  font-family: Fraunces, Georgia, serif;
   font-weight: 400;
   font-style: italic;
+  font-optical-sizing: auto;
   font-size: clamp(2.15rem, 4.4vw, 3.35rem);
   line-height: .94;
   letter-spacing: -.03em;
@@ -91,7 +92,7 @@ body {
   font-size: clamp(.76rem, 1.05vw, .84rem);
   letter-spacing: .035em;
   color: var(--ink-soft);
-  max-width: 24em;
+  white-space: nowrap;
   transition: opacity .8s var(--ease);
 }
 .playing .title {
@@ -158,9 +159,8 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font: 500 .72rem/1 "Helvetica Neue", Inter, system-ui, sans-serif;
-  letter-spacing: .09em;
-  text-transform: uppercase;
+  font: 500 .78rem/1 "Helvetica Neue", Inter, system-ui, sans-serif;
+  letter-spacing: .02em;
   color: var(--ink-soft);
   background: var(--track);
   border: 1px solid var(--chip-line);
@@ -220,9 +220,9 @@ body {
   width: 2.38em;
   height: 2.38em;
   padding: 0;
-  font-family: Georgia, "Iowan Old Style", serif;
+  font-family: Fraunces, Georgia, serif;
   font-style: italic;
-  font-size: .88rem;
+  font-size: .95rem;
 }
 
 .materials button:focus-visible,
@@ -256,7 +256,7 @@ body {
   gap: 8px;
 }
 .info-head h2 {
-  font-family: Georgia, "Iowan Old Style", serif;
+  font-family: Fraunces, Georgia, serif;
   font-style: italic;
   font-weight: 400;
   font-size: 1.12rem;
@@ -295,7 +295,7 @@ body {
 }
 .info-list dt { font-weight: 500; color: var(--ink); }
 .info-list dd {
-  font-family: Georgia, "Iowan Old Style", serif;
+  font-family: Fraunces, Georgia, serif;
   font-style: italic;
   color: var(--ink-soft);
   text-align: right;
@@ -333,4 +333,13 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .title, .how, body, .materials button, .sub-actions button, .corner-action button { transition: none; }
+}
+
+/* While someone is only watching, the controls step back and leave the poem.
+   Any movement, touch or key brings them straight back. */
+.title, .top-controls, .corner-action, .credit { transition: opacity .9s var(--ease); }
+.idle .top-controls, .idle .corner-action, .idle .credit { opacity: 0; }
+.idle .title { opacity: .28; }
+@media (prefers-reduced-motion: reduce) {
+  .title, .top-controls, .corner-action, .credit { transition: none; }
 }
